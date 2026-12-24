@@ -16,7 +16,7 @@
 3. **Sağ Panel — Akıllı AI Asistanı ve Görsel Stüdyosu (`src/components/RightAiAssistant.tsx`)**
    - Sol paneldeki aktif hikâye, röportaj ve gazete içeriğini otomatik okuyan bağlama duyarlı sohbet.
    - Çift modlu giriş (**Soru & Metin** / **Görsel Oluştur** veya `/gorsel` komutu).
-   - Görsel üretim zinciri: `gemini-2.5-flash-image` → `imagen-3.0-generate-002` → anahtarsız ücretsiz `pollinations.ai` fallback.
+   - Görsel üretim zinciri: `gemini-nano-banana-2.1` → `gemini-3.1-flash-lite-image` → anahtarsız ücretsiz `pollinations.ai` fallback.
    - Üretilen görselleri tek tıkla **"Hikâyeye Ekle"** veya **"Gazete Manşetine Yerleştir"**.
 
 ## Yerel Kurulum

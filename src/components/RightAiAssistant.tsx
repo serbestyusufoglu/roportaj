@@ -40,8 +40,8 @@ interface AssistantMessage {
 }
 
 const SOURCE_BADGE: Record<GeneratedImage['source'], string> = {
-  gemini: 'Gemini Flash Image',
-  imagen: 'Imagen 3',
+  gemini: 'Gemini Nano Banana 2.1',
+  imagen: 'Nano Banana 2 Lite',
   pollinations: 'Pollinations Flux',
 };
 

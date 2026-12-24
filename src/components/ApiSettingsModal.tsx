@@ -132,7 +132,7 @@ export default function ApiSettingsModal() {
                 setTest({ status: 'idle' });
               }}
               onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-              placeholder="AIza..."
+              placeholder="AIza... veya AQ...."
               autoComplete="off"
               spellCheck={false}
               className="field pr-11 font-mono"

@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import type {
   ChatMessage,
   GeneratedImage,
@@ -10,12 +10,15 @@ import type {
 } from '../types';
 
 /* -------------------------------------------------------------------------- */
-/*                               Model ayarları                               */
+/*                     Güncel Gemini Modelleri (Interactions)                 */
 /* -------------------------------------------------------------------------- */
 
-export const TEXT_MODEL = 'gemini-2.5-flash';
-export const IMAGE_MODEL = 'gemini-2.5-flash-image';
-export const IMAGEN_MODEL = 'imagen-3.0-generate-002';
+export const TEXT_MODEL = 'gemini-helium';
+export const FALLBACK_TEXT_MODEL = 'gemini-3.5-flash-lite';
+export const IMAGE_MODEL = 'gemini-nano-banana-2.1';
+export const FALLBACK_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
+
+const TEXT_MODELS = [TEXT_MODEL, FALLBACK_TEXT_MODEL] as const;
 
 const STORAGE_KEY = 'zaman-kalemi:gemini-api-key';
 
@@ -30,9 +33,23 @@ export class MissingApiKeyError extends Error {
   }
 }
 
+/**
+ * Yapıştırılan anahtardaki tırnakları, boşlukları veya yanlışlıkla eklenen
+ * "VITE_GEMINI_API_KEY=" ön ekini temizler.
+ */
+export function sanitizeApiKey(raw: string): string {
+  let cleaned = (raw || '').trim();
+  cleaned = cleaned.replace(/^["'`]+|["'`]+$/g, '').trim();
+  const eqMatch = cleaned.match(/^(?:VITE_)?GEMINI_API_KEY\s*=\s*(.+)$/i);
+  if (eqMatch) {
+    cleaned = eqMatch[1].trim().replace(/^["'`]+|["'`]+$/g, '');
+  }
+  return cleaned.replace(/\s+/g, '');
+}
+
 export function getStoredApiKey(): string {
   try {
-    return (localStorage.getItem(STORAGE_KEY) || '').trim();
+    return sanitizeApiKey(localStorage.getItem(STORAGE_KEY) || '');
   } catch {
     return '';
   }
@@ -40,7 +57,7 @@ export function getStoredApiKey(): string {
 
 export function saveApiKey(key: string): void {
   try {
-    localStorage.setItem(STORAGE_KEY, key.trim());
+    localStorage.setItem(STORAGE_KEY, sanitizeApiKey(key));
   } catch {
     /* localStorage erişilemezse sessizce geç */
   }
@@ -55,7 +72,7 @@ export function clearStoredApiKey(): void {
 }
 
 export function getEnvApiKey(): string {
-  return (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+  return sanitizeApiKey(import.meta.env.VITE_GEMINI_API_KEY || '');
 }
 
 /** Önce kullanıcının tarayıcıya kaydettiği anahtar, yoksa Vercel/ortam değişkeni. */
@@ -69,9 +86,12 @@ export function hasApiKey(): boolean {
 
 let clientCache: { key: string; client: GoogleGenAI } | null = null;
 
-function getClient(): GoogleGenAI {
-  const key = getApiKey();
+function getClient(explicitKey?: string): GoogleGenAI {
+  const key = explicitKey ? sanitizeApiKey(explicitKey) : getApiKey();
   if (!key) throw new MissingApiKeyError();
+  if (! /^[\x20-\x7E]+$/.test(key)) {
+    throw new Error('API_KEY_NON_ASCII: API anahtarında geçersiz (Türkçe/özel) karakter bulunuyor.');
+  }
   if (!clientCache || clientCache.key !== key) {
     clientCache = { key, client: new GoogleGenAI({ apiKey: key }) };
   }
@@ -82,52 +102,124 @@ function getClient(): GoogleGenAI {
 /*                              Yardımcı araçlar                              */
 /* -------------------------------------------------------------------------- */
 
+function extractErrorText(error: unknown): string {
+  if (error instanceof Error) {
+    return `${error.name}: ${error.message}`;
+  }
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error ?? '');
+  }
+}
+
 export function friendlyError(error: unknown): string {
+  console.error('[Zaman Kalemi Gemini Hatası]', error);
+
   if (error instanceof MissingApiKeyError) {
     return 'Gemini API anahtarı bulunamadı. Sağ üstteki "API Ayarları" butonundan kendi anahtarınızı ekleyin.';
   }
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  if (msg.includes('api key not valid') || msg.includes('api_key_invalid') || msg.includes('invalid api key')) {
-    return 'API anahtarı geçersiz görünüyor. Lütfen "API Ayarları" bölümünden anahtarınızı kontrol edin.';
+
+  const raw = extractErrorText(error);
+  const msg = raw.toLowerCase();
+
+  if (
+    msg.includes('api_key_non_ascii') ||
+    msg.includes('iso-8859-1') ||
+    msg.includes("failed to execute 'append' on 'headers'")
+  ) {
+    return 'API anahtarında geçersiz boşluk veya özel karakter var. Sağ üstteki "API Ayarları" butonundan geçerli "AIza..." anahtarınızı girin.';
   }
-  if (msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('quota')) {
-    return 'API kullanım kotası doldu ya da çok sık istek gönderildi. Biraz bekleyip tekrar deneyin.';
+  if (
+    msg.includes('api key not valid') ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('invalid api key') ||
+    msg.includes('unauthenticated') ||
+    msg.includes('401')
+  ) {
+    return 'API anahtarı geçersiz görünüyor. Google AI Studio\'dan aldığınız "AIza..." ile başlayan anahtarı sağ üstteki "API Ayarları" bölümünden girin.';
   }
-  if (msg.includes('403') || msg.includes('permission')) {
-    return 'Bu API anahtarının ilgili modele erişim yetkisi bulunmuyor.';
+  if (msg.includes('leaked')) {
+    return 'Bu API anahtarı herkese açık paylaşıldığı için Google tarafından devre dışı bırakılmış. Google AI Studio\'dan yeni bir anahtar oluşturup "API Ayarları"na girin.';
+  }
+  if (msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('quota') || msg.includes('rate limit')) {
+    return 'API kullanım kotası doldu ya da çok sık istek gönderildi. Birkaç saniye bekleyip tekrar deneyin.';
+  }
+  if (msg.includes('location is not supported')) {
+    return 'Bulunduğunuz bölge için Gemini API erişimi kısıtlı görünüyor.';
+  }
+  if (msg.includes('403') || msg.includes('permission_denied') || msg.includes('permission')) {
+    return 'API anahtarının bu işlem için yetkisi yok veya kısıtlanmış (HTTP referrer kısıtlaması varsa kaldırın ya da "API Ayarları"ndan yeni anahtar girin).';
+  }
+  if (msg.includes('404') || msg.includes('not_found') || msg.includes('not found')) {
+    return 'İstenen yapay zekâ modeli bulunamadı veya bu API anahtarı için henüz aktif değil.';
   }
   if (msg.includes('503') || msg.includes('overloaded') || msg.includes('unavailable')) {
-    return 'Gemini sunucuları şu an çok yoğun. Lütfen birkaç saniye sonra tekrar deneyin.';
+    return 'Gemini sunucuları şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.';
   }
-  if (msg.includes('failed to fetch') || msg.includes('network')) {
-    return 'Ağ bağlantısı kurulamadı. İnternet bağlantınızı kontrol edin.';
+  if (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed')) {
+    return 'Gemini sunucusuna bağlanılamadı. İnternet bağlantınızı veya reklam/ağ engelleyicinizi kontrol edin.';
   }
-  if (msg.includes('safety') || msg.includes('blocked')) {
+  if (msg.includes('safety') || msg.includes('blocked') || msg.includes('prohibited')) {
     return 'İçerik güvenlik filtrelerine takıldı. Lütfen isteğinizi farklı bir şekilde ifade edin.';
   }
   if (msg.includes('json')) {
     return 'Yapay zekâ yanıtı beklenen biçimde gelmedi. Lütfen tekrar deneyin.';
   }
-  return 'Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.';
+
+  const shortDetail = raw.replace(/\s+/g, ' ').slice(0, 140);
+  return `İstek tamamlanamadı (${shortDetail}). Sağ üstteki "API Ayarları"ndan anahtarınızı test edebilirsiniz.`;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function isRetryable(error: unknown): boolean {
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+function isTransient(error: unknown): boolean {
+  const msg = extractErrorText(error).toLowerCase();
   return msg.includes('503') || msg.includes('overloaded') || msg.includes('unavailable') || msg.includes('500');
 }
 
-async function withRetry<T>(fn: () => Promise<T>, retries = 1): Promise<T> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (retries > 0 && isRetryable(error)) {
-      await sleep(1500);
-      return withRetry(fn, retries - 1);
-    }
-    throw error;
+function shouldFallbackModel(error: unknown): boolean {
+  const msg = extractErrorText(error).toLowerCase();
+  if (
+    msg.includes('api key not valid') ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('unauthenticated') ||
+    msg.includes('leaked') ||
+    msg.includes('api_key_non_ascii')
+  ) {
+    return false;
   }
+  return true;
+}
+
+/**
+ * Önce birincil modeli (`gemini-helium`), model/kota kaynaklı bir hata alınırsa
+ * yedek hızlı modeli (`gemini-3.5-flash-lite`) otomatik dener.
+ */
+async function runWithModelFallback<T>(fn: (model: string) => Promise<T>): Promise<T> {
+  let lastError: unknown;
+  for (let i = 0; i < TEXT_MODELS.length; i++) {
+    const model = TEXT_MODELS[i];
+    try {
+      return await fn(model);
+    } catch (error) {
+      lastError = error;
+      if (isTransient(error)) {
+        await sleep(1200);
+        try {
+          return await fn(model);
+        } catch (retryErr) {
+          lastError = retryErr;
+        }
+      }
+      if (i < TEXT_MODELS.length - 1 && shouldFallbackModel(lastError)) {
+        console.warn(`[Zaman Kalemi] ${model} başarısız oldu, ${TEXT_MODELS[i + 1]} deneniyor…`, lastError);
+        continue;
+      }
+      throw lastError;
+    }
+  }
+  throw lastError;
 }
 
 function parseJson<T>(raw: string): T {
@@ -145,25 +237,47 @@ function parseJson<T>(raw: string): T {
   }
 }
 
-type Content = { role: 'user' | 'model'; parts: { text: string }[] };
+type StepTurn = {
+  type: 'user_input' | 'model_output';
+  content: [{ type: 'text'; text: string }];
+};
 
-/** Gemini sohbet geçmişini, kullanıcı ile başlayan ve rolleri sırayla değişen biçime getirir. */
-function normalizeHistory(messages: { role: 'user' | 'model'; text: string }[]): Content[] {
-  const out: Content[] = [];
+/** Sohbet geçmişini Interactions API `Step[]` biçimine dönüştürür. */
+function buildStepTurns(messages: { role: 'user' | 'model'; text: string }[]): StepTurn[] {
+  const merged: { role: 'user' | 'model'; text: string }[] = [];
   for (const m of messages) {
     const text = m.text.trim();
     if (!text) continue;
-    const last = out[out.length - 1];
+    const last = merged[merged.length - 1];
     if (last && last.role === m.role) {
-      last.parts[0].text += `\n\n${text}`;
+      last.text += `\n\n${text}`;
     } else {
-      out.push({ role: m.role, parts: [{ text }] });
+      merged.push({ role: m.role, text });
     }
   }
-  if (out.length > 0 && out[0].role === 'model') {
-    out.unshift({ role: 'user', parts: [{ text: '(Görüşme başlıyor. Lütfen kendini tanıt.)' }] });
+  if (merged.length > 0 && merged[0].role === 'model') {
+    merged.unshift({ role: 'user', text: '(Görüşme başlıyor. Lütfen kendini tanıt.)' });
   }
-  return out;
+  return merged.map((m) => ({
+    type: m.role === 'user' ? 'user_input' : 'model_output',
+    content: [{ type: 'text', text: m.text }],
+  }));
+}
+
+function extractInteractionText(interaction: { output_text?: string | null; steps?: unknown[] }): string {
+  if (interaction.output_text && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  const texts: string[] = [];
+  for (const rawStep of interaction.steps ?? []) {
+    const step = rawStep as { type?: string; content?: { type?: string; text?: string }[] };
+    if (step.type === 'model_output') {
+      for (const item of step.content ?? []) {
+        if (item.type === 'text' && item.text) texts.push(item.text);
+      }
+    }
+  }
+  return texts.join('').trim();
 }
 
 function truncate(text: string, max: number): string {
@@ -206,38 +320,40 @@ export async function generateStory(input: StoryInput): Promise<StoryResult> {
 
 Yazım ilkeleri:
 - Serim, düğüm ve çözüm net olsun; düğümü merkeze al ve tatmin edici bir finalle bağla.
-- Duyulara hitap eden betimlemeler, canlı diyaloglar (Türkçe tırnak/uzun çizgi kullanımına dikkat et) ve karakter iç dünyası kullan.
+- Duyulara hitap eden betimlemeler, canlı diyaloglar ve karakter iç dünyası kullan.
 - Klişelerden kaçın, akılda kalıcı ve özgün bir başlık bul.
 - Türkçe yazım ve noktalama kurallarına (â, î, û dahil) tam uy.
 - Her paragrafı dizinin ayrı bir elemanı olarak ver; paragrafların içinde markdown kullanma.`;
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model: TEXT_MODEL,
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'Sen ödüllü, usta bir Türk öykü yazarısın. Sait Faik\'in insan sıcaklığını, Sabahattin Ali\'nin derinliğini ve modern anlatı tekniklerini harmanlarsın. Yalnızca istenen JSON biçiminde yanıt verirsin.',
-        temperature: 1,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
+  const interaction = await runWithModelFallback((model) =>
+    ai.interactions.create({
+      model,
+      input: prompt,
+      store: false,
+      system_instruction:
+        'Sen ödüllü, usta bir Türk öykü yazarısın. Sait Faik\'in insan sıcaklığını, Sabahattin Ali\'nin derinliğini ve modern anlatı tekniklerini harmanlarsın. Yalnızca istenen JSON şemasına uygun yanıt verirsin.',
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
           properties: {
-            title: { type: Type.STRING, description: 'Hikâyenin özgün başlığı' },
+            title: { type: 'string', description: 'Hikâyenin özgün başlığı' },
             paragraphs: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
+              type: 'array',
+              items: { type: 'string' },
               description: 'Hikâyenin paragrafları',
             },
           },
           required: ['title', 'paragraphs'],
-          propertyOrdering: ['title', 'paragraphs'],
+          additionalProperties: false,
         },
       },
     }),
   );
 
-  const data = parseJson<StoryResult>(response.text ?? '');
+  const data = parseJson<StoryResult>(extractInteractionText(interaction));
   const paragraphs = (data.paragraphs || []).map((p) => p.trim()).filter(Boolean);
   if (!data.title || paragraphs.length === 0) throw new Error('JSON empty story');
   return { title: data.title.trim(), paragraphs };
@@ -267,19 +383,19 @@ export async function interviewReply(
   question: string,
 ): Promise<string> {
   const ai = getClient();
-  const contents = normalizeHistory([...history.slice(-20), { role: 'user', text: question }]);
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model: TEXT_MODEL,
-      contents,
-      config: {
-        systemInstruction: personaSystemInstruction(persona),
-        temperature: 0.9,
-        thinkingConfig: { thinkingBudget: 0 },
-      },
+  const turns = buildStepTurns([...history.slice(-20), { role: 'user', text: question }]);
+
+  const interaction = await runWithModelFallback((model) =>
+    ai.interactions.create({
+      model,
+      input: turns,
+      store: false,
+      system_instruction: personaSystemInstruction(persona),
+      generation_config: { thinking_level: 'minimal' },
     }),
   );
-  const text = (response.text ?? '').trim();
+
+  const text = extractInteractionText(interaction);
   if (!text) throw new Error('Boş yanıt');
   return text;
 }
@@ -317,29 +433,31 @@ ${truncate(transcript, 14000)}
 
 Röportajda geçmeyen iddialar uydurma; dili akıcı ve okunaklı tut.`;
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model: TEXT_MODEL,
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'Sen yüz yıllık tecrübeye sahip, dönem gazeteciliğinde uzman bir başyazar ve editörsün. Çarpıcı manşetler atar, sütun haberlerini ustalıkla kurgularsın. Yalnızca istenen JSON biçiminde yanıt verirsin.',
-        temperature: 0.85,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
+  const interaction = await runWithModelFallback((model) =>
+    ai.interactions.create({
+      model,
+      input: prompt,
+      store: false,
+      system_instruction:
+        'Sen yüz yıllık tecrübeye sahip, dönem gazeteciliğinde uzman bir başyazar ve editörsün. Çarpıcı manşetler atar, sütun haberlerini ustalıkla kurgularsın. Yalnızca istenen JSON şemasına uygun yanıt verirsin.',
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
           properties: {
-            newspaperName: { type: Type.STRING },
-            kicker: { type: Type.STRING },
-            dateLine: { type: Type.STRING },
-            city: { type: Type.STRING },
-            issueNumber: { type: Type.STRING },
-            price: { type: Type.STRING },
-            headline: { type: Type.STRING },
-            subheadline: { type: Type.STRING },
-            paragraphs: { type: Type.ARRAY, items: { type: Type.STRING } },
-            pullQuote: { type: Type.STRING },
-            imageCaption: { type: Type.STRING },
+            newspaperName: { type: 'string' },
+            kicker: { type: 'string' },
+            dateLine: { type: 'string' },
+            city: { type: 'string' },
+            issueNumber: { type: 'string' },
+            price: { type: 'string' },
+            headline: { type: 'string' },
+            subheadline: { type: 'string' },
+            paragraphs: { type: 'array', items: { type: 'string' } },
+            pullQuote: { type: 'string' },
+            imageCaption: { type: 'string' },
           },
           required: [
             'newspaperName',
@@ -354,25 +472,13 @@ Röportajda geçmeyen iddialar uydurma; dili akıcı ve okunaklı tut.`;
             'pullQuote',
             'imageCaption',
           ],
-          propertyOrdering: [
-            'newspaperName',
-            'kicker',
-            'dateLine',
-            'city',
-            'issueNumber',
-            'price',
-            'headline',
-            'subheadline',
-            'paragraphs',
-            'pullQuote',
-            'imageCaption',
-          ],
+          additionalProperties: false,
         },
       },
     }),
   );
 
-  const data = parseJson<NewspaperData>(response.text ?? '');
+  const data = parseJson<NewspaperData>(extractInteractionText(interaction));
   const paragraphs = (data.paragraphs || []).map((p) => p.trim()).filter(Boolean);
   if (!data.headline || paragraphs.length === 0) throw new Error('JSON empty newspaper');
   return {
@@ -400,13 +506,14 @@ export async function assistantChat(
   context: string,
 ): Promise<string> {
   const ai = getClient();
-  const contents = normalizeHistory([...history.slice(-12), { role: 'user', text: message }]);
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model: TEXT_MODEL,
-      contents,
-      config: {
-        systemInstruction: `Sen "Zaman Kalemi" uygulamasının yaratıcı, bilgili ve yardımsever Türkçe yapay zekâ asistanısın.
+  const turns = buildStepTurns([...history.slice(-12), { role: 'user', text: message }]);
+
+  const interaction = await runWithModelFallback((model) =>
+    ai.interactions.create({
+      model,
+      input: turns,
+      store: false,
+      system_instruction: `Sen "Zaman Kalemi" uygulamasının yaratıcı, bilgili ve yardımsever Türkçe yapay zekâ asistanısın.
 Uygulamada iki modül var: (1) Hikâye Oluşturucu, (2) Tarihi Röportaj ve Nostaljik Gazete.
 Kullanıcının sol panelde aktif olarak çalıştığı içerik aşağıdadır. "Bu hikâye", "bu röportaj", "gazete" gibi ifadeler bu içeriğe işaret eder.
 
@@ -420,12 +527,11 @@ ${truncate(context, 12000)}
 - Röportaj için soru önerirken kişinin dönemine ve hayatına özgü, ilginç ve özgün sorular öner.
 - Gerektiğinde **kalın**, madde işaretli listeler ve kısa başlıklar kullanabilirsin.
 - Görsel istenirse kullanıcıya "Görsel Oluştur" modunu ya da /gorsel komutunu hatırlat.`,
-        temperature: 0.85,
-        thinkingConfig: { thinkingBudget: 0 },
-      },
+      generation_config: { thinking_level: 'minimal' },
     }),
   );
-  const text = (response.text ?? '').trim();
+
+  const text = extractInteractionText(interaction);
   if (!text) throw new Error('Boş yanıt');
   return text;
 }
@@ -450,17 +556,20 @@ export async function buildImagePrompt(description: string, kind: ImagePromptKin
   if (!hasApiKey()) return fallback;
   try {
     const ai = getClient();
-    const response = await ai.models.generateContent({
-      model: TEXT_MODEL,
-      contents: `Aşağıdaki Türkçe içerikten tek, güçlü ve görsel olarak etkileyici bir sahne seç. Bu sahne için İngilizce, 50-80 kelimelik, ayrıntılı bir görsel üretim promptu yaz. Karakterlerin görünüşünü, mekânı, ışığı ve atmosferi tarif et. Görselde yazı/harf olmamalı. Sonuna şu stili ekle: "${STYLE_SUFFIX[kind]}". Yalnızca promptu döndür, açıklama yazma.
+    const interaction = await runWithModelFallback((model) =>
+      ai.interactions.create({
+        model,
+        input: `Aşağıdaki Türkçe içerikten tek, güçlü ve görsel olarak etkileyici bir sahne seç. Bu sahne için İngilizce, 50-80 kelimelik, ayrıntılı bir görsel üretim promptu yaz. Karakterlerin görünüşünü, mekânı, ışığı ve atmosferi tarif et. Görselde yazı/harf olmamalı. Sonuna şu stili ekle: "${STYLE_SUFFIX[kind]}". Yalnızca promptu döndür, açıklama yazma.
 
 İÇERİK:
 """
 ${truncate(description, 6000)}
 """`,
-      config: { temperature: 0.8, thinkingConfig: { thinkingBudget: 0 } },
-    });
-    const text = (response.text ?? '').trim().replace(/^["']|["']$/g, '');
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+      }),
+    );
+    const text = extractInteractionText(interaction).replace(/^["']|["']$/g, '');
     return text || fallback;
   } catch (error) {
     console.warn('[Zaman Kalemi] Görsel promptu oluşturulamadı, basit prompt kullanılıyor.', error);
@@ -468,7 +577,7 @@ ${truncate(description, 6000)}
   }
 }
 
-const ASPECT_RATIO: Record<ImageAspect, string> = {
+const ASPECT_RATIO: Record<ImageAspect, '16:9' | '3:4' | '1:1'> = {
   landscape: '16:9',
   portrait: '3:4',
   square: '1:1',
@@ -480,36 +589,42 @@ const POLLINATIONS_SIZE: Record<ImageAspect, [number, number]> = {
   square: [1024, 1024],
 };
 
-async function generateWithGemini(prompt: string, aspect: ImageAspect): Promise<GeneratedImage> {
+async function generateWithNanoBanana(
+  model: string,
+  source: GeneratedImage['source'],
+  prompt: string,
+  aspect: ImageAspect,
+): Promise<GeneratedImage> {
   const ai = getClient();
-  const response = await ai.models.generateContent({
-    model: IMAGE_MODEL,
-    contents: `${prompt}\n\nAspect ratio: ${ASPECT_RATIO[aspect]}.`,
-    config: {
-      responseModalities: [Modality.IMAGE, Modality.TEXT],
-      imageConfig: { aspectRatio: ASPECT_RATIO[aspect] },
+  const interaction = await ai.interactions.create({
+    model,
+    input: prompt,
+    store: false,
+    response_modalities: ['text', 'image'],
+    generation_config: { thinking_level: 'minimal' },
+    response_format: {
+      type: 'image',
+      aspect_ratio: ASPECT_RATIO[aspect],
     },
   });
-  const parts = response.candidates?.[0]?.content?.parts ?? [];
-  for (const part of parts) {
-    if (part.inlineData?.data) {
-      const mime = part.inlineData.mimeType || 'image/png';
-      return { url: `data:${mime};base64,${part.inlineData.data}`, source: 'gemini', prompt };
+
+  if (interaction.output_image?.data) {
+    const mime = interaction.output_image.mime_type || 'image/png';
+    return { url: `data:${mime};base64,${interaction.output_image.data}`, source, prompt };
+  }
+
+  for (const rawStep of interaction.steps ?? []) {
+    const step = rawStep as { type?: string; content?: { type?: string; data?: string; mime_type?: string }[] };
+    if (step.type !== 'model_output') continue;
+    for (const item of step.content ?? []) {
+      if (item.type === 'image' && item.data) {
+        const mime = item.mime_type || 'image/png';
+        return { url: `data:${mime};base64,${item.data}`, source, prompt };
+      }
     }
   }
-  throw new Error('Gemini görsel döndürmedi');
-}
 
-async function generateWithImagen(prompt: string, aspect: ImageAspect): Promise<GeneratedImage> {
-  const ai = getClient();
-  const response = await ai.models.generateImages({
-    model: IMAGEN_MODEL,
-    prompt,
-    config: { numberOfImages: 1, aspectRatio: ASPECT_RATIO[aspect] },
-  });
-  const bytes = response.generatedImages?.[0]?.image?.imageBytes;
-  if (!bytes) throw new Error('Imagen görsel döndürmedi');
-  return { url: `data:image/png;base64,${bytes}`, source: 'imagen', prompt };
+  throw new Error(`${model} görsel döndürmedi`);
 }
 
 export function pollinationsUrl(prompt: string, aspect: ImageAspect): string {
@@ -519,7 +634,6 @@ export function pollinationsUrl(prompt: string, aspect: ImageAspect): string {
   return `https://image.pollinations.ai/prompt/${safePrompt}?width=${w}&height=${h}&seed=${seed}&nologo=true&model=flux`;
 }
 
-/** Görselin tarayıcıda yüklenmesini bekler (yükleme göstergesi için). Hata olsa bile URL döner. */
 function preload(url: string, timeoutMs = 60000): Promise<void> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -540,20 +654,20 @@ async function generateWithPollinations(prompt: string, aspect: ImageAspect): Pr
 
 /**
  * Görsel üretim zinciri:
- *  1) gemini-2.5-flash-image  →  2) imagen-3.0-generate-002  →  3) pollinations.ai (anahtarsız, ücretsiz)
+ *  1) gemini-nano-banana-2.1  →  2) gemini-3.1-flash-lite-image  →  3) pollinations.ai (anahtarsız, ücretsiz)
  * Bu sayede API anahtarı yoksa ya da görsel modeline yetkisi yoksa uygulama asla hata vermez.
  */
 export async function generateImage(prompt: string, aspect: ImageAspect = 'landscape'): Promise<GeneratedImage> {
   if (hasApiKey()) {
     try {
-      return await generateWithGemini(prompt, aspect);
+      return await generateWithNanoBanana(IMAGE_MODEL, 'gemini', prompt, aspect);
     } catch (error) {
-      console.warn('[Zaman Kalemi] Gemini görsel modeli kullanılamadı, Imagen deneniyor.', error);
+      console.warn(`[Zaman Kalemi] ${IMAGE_MODEL} kullanılamadı, ${FALLBACK_IMAGE_MODEL} deneniyor.`, error);
     }
     try {
-      return await generateWithImagen(prompt, aspect);
+      return await generateWithNanoBanana(FALLBACK_IMAGE_MODEL, 'imagen', prompt, aspect);
     } catch (error) {
-      console.warn('[Zaman Kalemi] Imagen kullanılamadı, ücretsiz Pollinations servisine geçiliyor.', error);
+      console.warn('[Zaman Kalemi] Gemini görsel modelleri kullanılamadı, ücretsiz Pollinations servisine geçiliyor.', error);
     }
   }
   return generateWithPollinations(prompt, aspect);
@@ -564,11 +678,21 @@ export async function generateImage(prompt: string, aspect: ImageAspect = 'lands
 /* -------------------------------------------------------------------------- */
 
 export async function testApiKey(key: string): Promise<void> {
-  const ai = new GoogleGenAI({ apiKey: key.trim() });
-  const response = await ai.models.generateContent({
-    model: TEXT_MODEL,
-    contents: 'Yalnızca "tamam" yaz.',
-    config: { thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 10 },
-  });
-  if (response.text === undefined) throw new Error('Boş yanıt');
+  const ai = getClient(key);
+  let lastError: unknown;
+  for (const model of TEXT_MODELS) {
+    try {
+      const interaction = await ai.interactions.create({
+        model,
+        input: 'Yalnızca "tamam" yaz.',
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+      });
+      if (extractInteractionText(interaction)) return;
+    } catch (error) {
+      lastError = error;
+      if (!shouldFallbackModel(error)) throw error;
+    }
+  }
+  throw lastError ?? new Error('Boş yanıt');
 }
