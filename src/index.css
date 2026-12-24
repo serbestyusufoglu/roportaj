@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-stone-950 font-sans text-stone-200 antialiased;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 10% -10%, rgba(245, 158, 11, 0.09), transparent 60%),
+      radial-gradient(ellipse 60% 40% at 100% 0%, rgba(217, 119, 6, 0.06), transparent 60%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+  ::selection {
+    background: rgba(251, 191, 36, 0.35);
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-stone-800/80 bg-stone-900/60 shadow-xl shadow-black/20 backdrop-blur;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-gradient-to-br from-amber-400 to-amber-600 text-stone-950 shadow-lg shadow-amber-900/30 hover:from-amber-300 hover:to-amber-500;
+  }
+  .btn-ghost {
+    @apply btn border border-stone-700/80 bg-stone-800/50 text-stone-200 hover:border-stone-600 hover:bg-stone-800;
+  }
+  .btn-paper {
+    @apply btn border border-amber-900/20 bg-amber-50/80 text-stone-800 hover:bg-amber-100;
+  }
+  .field {
+    @apply w-full rounded-xl border border-stone-700/80 bg-stone-950/60 px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-500 transition focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/20;
+  }
+  .label {
+    @apply mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-stone-400;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-800/50 px-3 py-1.5 text-xs text-stone-300 transition hover:border-amber-500/50 hover:text-amber-200;
+  }
+}
+
+/* Kitap sayfası dokusu */
+.paper-page {
+  background-color: #fbf6ea;
+  background-image:
+    radial-gradient(ellipse at 0% 0%, rgba(180, 140, 80, 0.12), transparent 45%),
+    radial-gradient(ellipse at 100% 100%, rgba(160, 120, 60, 0.14), transparent 50%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.035) 0%, rgba(0, 0, 0, 0) 4%, rgba(0, 0, 0, 0) 96%, rgba(0, 0, 0, 0.035) 100%);
+  color: #2b2118;
+}
+
+/* Eski gazete kâğıdı dokusu */
+.newspaper-paper {
+  background-color: #f4ecd8;
+  background-image:
+    radial-gradient(ellipse at 50% 45%, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 60%),
+    radial-gradient(ellipse at 0% 0%, rgba(150, 110, 50, 0.22), transparent 40%),
+    radial-gradient(ellipse at 100% 0%, rgba(150, 110, 50, 0.16), transparent 35%),
+    radial-gradient(ellipse at 100% 100%, rgba(130, 90, 40, 0.26), transparent 45%),
+    radial-gradient(ellipse at 0% 100%, rgba(130, 90, 40, 0.18), transparent 40%);
+  color: #1f1a14;
+}
+
+/* İnce kaydırma çubukları */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 113, 108, 0.5) transparent;
+}
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.45);
+  border-radius: 999px;
+}
+
+.skeleton-line {
+  background: linear-gradient(90deg, rgba(120, 100, 70, 0.12) 0%, rgba(120, 100, 70, 0.25) 50%, rgba(120, 100, 70, 0.12) 100%);
+  background-size: 800px 100%;
+  @apply animate-shimmer rounded;
+}
+
+/* Yazdırma yedeği (açılır pencere engellenirse) */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #newspaper-print-area,
+  #newspaper-print-area * {
+    visibility: visible !important;
+  }
+  #newspaper-print-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    box-shadow: none !important;
+  }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

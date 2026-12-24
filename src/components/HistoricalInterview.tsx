@@ -1,0 +1,394 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ChevronRight,
+  Lightbulb,
+  Loader2,
+  Mic,
+  Newspaper,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { PERSONAS, createCustomPersona } from '../data/personas';
+import { friendlyError, generateNewspaper, interviewReply, MissingApiKeyError } from '../services/geminiService';
+import type { ChatMessage, Persona } from '../types';
+import { uid } from '../utils/helpers';
+import NewspaperPreview from './NewspaperPreview';
+
+function Avatar({ persona, size = 'md' }: { persona: Persona; size?: 'sm' | 'md' | 'lg' }) {
+  const cls = size === 'lg' ? 'h-16 w-16 text-xl' : size === 'sm' ? 'h-8 w-8 text-xs' : 'h-11 w-11 text-sm';
+  return (
+    <div
+      className={`grid shrink-0 place-items-center rounded-full bg-gradient-to-br ${persona.gradient} ${cls} font-display font-bold text-amber-50 shadow-lg ring-2 ring-amber-200/20`}
+    >
+      {persona.initials}
+    </div>
+  );
+}
+
+const STAGES = [
+  { n: 1, label: 'Kişilik Seçimi' },
+  { n: 2, label: 'Röportaj Stüdyosu' },
+  { n: 3, label: 'Gazete Baskısı' },
+];
+
+export default function HistoricalInterview() {
+  const {
+    persona,
+    setPersona,
+    interviewMessages: messages,
+    setInterviewMessages: setMessages,
+    interviewView: view,
+    setInterviewView: setView,
+    newspaper,
+    setNewspaper,
+    setNewspaperImage,
+    sendToAssistant,
+    notify,
+    openSettings,
+  } = useApp();
+
+  const [customName, setCustomName] = useState('');
+  const [customInfo, setCustomInfo] = useState('');
+  const [input, setInput] = useState('');
+  const [replying, setReplying] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [pressing, setPressing] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const userCount = messages.filter((m) => m.role === 'user').length;
+  const canPress = userCount >= 1 && messages[messages.length - 1]?.role === 'model' && !replying && !pressing;
+  const stage = view === 'select' || !persona ? 1 : view === 'studio' ? 2 : 3;
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, replying]);
+
+  const startWith = (p: Persona) => {
+    if (persona && persona.id !== p.id && userCount > 0) {
+      const ok = window.confirm(`${persona.name} ile yaptığınız röportaj silinecek. Devam edilsin mi?`);
+      if (!ok) return;
+    }
+    if (!persona || persona.id !== p.id) {
+      setPersona(p);
+      setMessages([{ id: uid(), role: 'model', text: p.greeting }]);
+      setNewspaper(null);
+      setNewspaperImage(null);
+      setChatError(null);
+    }
+    setView('studio');
+  };
+
+  const addCustom = () => {
+    if (customName.trim().length < 2) return;
+    startWith(createCustomPersona(customName, customInfo));
+    setCustomName('');
+    setCustomInfo('');
+  };
+
+  const requestReply = async (history: ChatMessage[], question: string) => {
+    if (!persona) return;
+    setReplying(true);
+    setChatError(null);
+    try {
+      const reply = await interviewReply(persona, history, question);
+      setMessages((prev) => [...prev, { id: uid(), role: 'model', text: reply }]);
+    } catch (err) {
+      setChatError(friendlyError(err));
+      if (err instanceof MissingApiKeyError) openSettings();
+    } finally {
+      setReplying(false);
+    }
+  };
+
+  const ask = (text?: string) => {
+    const q = (text ?? input).trim();
+    if (!q || replying || !persona) return;
+    const history = messages;
+    setMessages((prev) => [...prev, { id: uid(), role: 'user', text: q }]);
+    setInput('');
+    void requestReply(history, q);
+  };
+
+  const retry = () => {
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== 'user') return;
+    void requestReply(messages.slice(0, -1), last.text);
+  };
+
+  const resetInterview = () => {
+    if (!persona) return;
+    if (userCount > 0 && !window.confirm('Röportaj sıfırlansın mı?')) return;
+    setMessages([{ id: uid(), role: 'model', text: persona.greeting }]);
+    setNewspaper(null);
+    setNewspaperImage(null);
+    setChatError(null);
+  };
+
+  const pressNewspaper = async () => {
+    if (!persona || !canPress) return;
+    setPressing(true);
+    try {
+      const data = await generateNewspaper(persona, messages);
+      setNewspaper(data);
+      setView('newspaper');
+      notify('Gazete matbaadan çıktı!', 'success');
+    } catch (err) {
+      notify(friendlyError(err), 'error');
+      if (err instanceof MissingApiKeyError) openSettings();
+    } finally {
+      setPressing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Aşama göstergesi */}
+      <div className="panel flex items-center gap-2 overflow-x-auto px-4 py-3 thin-scroll">
+        {STAGES.map((s, i) => {
+          const active = stage === s.n;
+          const done = stage > s.n;
+          const clickable = s.n === 1 || (s.n === 2 && persona) || (s.n === 3 && newspaper);
+          return (
+            <div key={s.n} className="flex items-center gap-2">
+              <button
+                disabled={!clickable}
+                onClick={() => setView(s.n === 1 ? 'select' : s.n === 2 ? 'studio' : 'newspaper')}
+                className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm transition disabled:cursor-default ${
+                  active ? 'text-amber-200' : done ? 'text-stone-300 hover:text-stone-100' : 'text-stone-500'
+                }`}
+              >
+                <span
+                  className={`grid h-6 w-6 place-items-center rounded-full text-xs font-bold ${
+                    active
+                      ? 'bg-amber-400 text-stone-950'
+                      : done
+                        ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                        : 'bg-stone-800 text-stone-500'
+                  }`}
+                >
+                  {s.n}
+                </span>
+                {s.label}
+              </button>
+              {i < STAGES.length - 1 && <ChevronRight className="h-4 w-4 text-stone-600" />}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ------------------------- 1. AŞAMA: KİŞİLİK SEÇİMİ ------------------------- */}
+      {(view === 'select' || !persona) && (
+        <div className="animate-fade-in space-y-5">
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-stone-50">Kiminle söyleşmek istersiniz?</h2>
+            <p className="mt-1 text-sm text-stone-400">
+              Bir tarihi şahsiyet seçin; yapay zekâ onun dönemine, üslubuna ve tarihi gerçekliğine sadık kalarak cevap verecek.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+            {PERSONAS.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => startWith(p)}
+                className={`group relative overflow-hidden rounded-2xl border bg-stone-900/60 p-4 text-left transition hover:-translate-y-0.5 hover:border-amber-500/50 hover:shadow-xl hover:shadow-amber-950/30 ${
+                  persona?.id === p.id ? 'border-amber-500/60' : 'border-stone-800'
+                }`}
+              >
+                <div className={`absolute -right-8 -top-8 h-24 w-24 rounded-full bg-gradient-to-br ${p.gradient} opacity-20 blur-2xl transition group-hover:opacity-40`} />
+                <div className="relative flex items-start gap-3">
+                  <Avatar persona={p} />
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-semibold leading-tight text-stone-50">{p.name}</h3>
+                    <p className="mt-0.5 text-xs text-amber-300/80">{p.years}</p>
+                    <p className="mt-0.5 text-xs font-medium text-stone-400">{p.title}</p>
+                  </div>
+                </div>
+                <p className="relative mt-3 line-clamp-2 text-xs leading-relaxed text-stone-400">{p.description}</p>
+                <span className="relative mt-3 inline-flex items-center gap-1 text-xs font-medium text-amber-400 opacity-0 transition group-hover:opacity-100">
+                  <Mic className="h-3.5 w-3.5" /> Röportaja başla
+                </span>
+              </button>
+            ))}
+
+            {/* Özel tarihi kişilik */}
+            <div className="rounded-2xl border border-dashed border-stone-700 bg-stone-900/30 p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <div className="grid h-11 w-11 place-items-center rounded-full bg-stone-800 ring-1 ring-stone-700">
+                  <UserPlus className="h-5 w-5 text-amber-400" />
+                </div>
+                <div>
+                  <h3 className="font-display text-base font-semibold text-stone-50">Özel Tarihi Kişilik Ekle</h3>
+                  <p className="text-xs text-stone-500">Aklınızdaki herhangi bir isim</p>
+                </div>
+              </div>
+              <input
+                className="field mb-2"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addCustom()}
+                placeholder="Örn: Yunus Emre, Piri Reis, Cleopatra"
+              />
+              <input
+                className="field mb-3"
+                value={customInfo}
+                onChange={(e) => setCustomInfo(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addCustom()}
+                placeholder="Kısa bilgi (isteğe bağlı): Osmanlı denizcisi, 16. yy"
+              />
+              <button onClick={addCustom} disabled={customName.trim().length < 2} className="btn-primary w-full">
+                <Mic className="h-4 w-4" /> Röportaja Başla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------- 2. AŞAMA: RÖPORTAJ STÜDYOSU ------------------------- */}
+      {view === 'studio' && persona && (
+        <div className="panel flex h-[calc(100vh-260px)] min-h-[560px] animate-fade-in flex-col overflow-hidden">
+          {/* Başlık */}
+          <div className="flex flex-wrap items-center gap-3 border-b border-stone-800 bg-stone-900/80 px-4 py-3">
+            <Avatar persona={persona} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h3 className="truncate font-display text-lg font-semibold text-stone-50">{persona.name}</h3>
+                <span className="flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-300">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" /> Canlı
+                </span>
+              </div>
+              <p className="truncate text-xs text-stone-400">
+                {persona.title}
+                {persona.years && ` · ${persona.years}`}
+              </p>
+            </div>
+            <div className="flex gap-1.5">
+              <button onClick={() => setView('select')} className="btn-ghost px-2.5 py-1.5 text-xs" title="Kişiyi değiştir">
+                <Users className="h-3.5 w-3.5" /> Değiştir
+              </button>
+              <button onClick={resetInterview} className="btn-ghost px-2.5 py-1.5 text-xs" title="Röportajı sıfırla">
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Mesajlar */}
+          <div ref={scrollRef} className="thin-scroll flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
+            {messages.map((m) =>
+              m.role === 'model' ? (
+                <div key={m.id} className="flex animate-fade-in gap-3">
+                  <Avatar persona={persona} size="sm" />
+                  <div className="max-w-[85%]">
+                    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/80">{persona.name}</p>
+                    <div className="whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-amber-900/30 bg-gradient-to-br from-amber-950/40 to-stone-900/60 px-4 py-3 font-serif text-[15px] leading-relaxed text-stone-100">
+                      {m.text}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div key={m.id} className="flex animate-fade-in justify-end">
+                  <div className="max-w-[80%]">
+                    <p className="mb-1 text-right text-[11px] font-semibold uppercase tracking-wider text-stone-500">Muhabir</p>
+                    <div className="whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-stone-700/70 px-4 py-2.5 text-sm leading-relaxed text-stone-50">
+                      {m.text}
+                    </div>
+                  </div>
+                </div>
+              ),
+            )}
+
+            {replying && (
+              <div className="flex items-center gap-3 text-sm text-stone-400">
+                <Avatar persona={persona} size="sm" />
+                <span className="animate-quill">🪶</span>
+                <span className="italic">{persona.name} düşünüyor…</span>
+              </div>
+            )}
+
+            {chatError && (
+              <div className="flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-200">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span className="flex-1">{chatError}</span>
+                {messages[messages.length - 1]?.role === 'user' && (
+                  <button onClick={retry} className="btn-ghost px-2.5 py-1 text-xs">
+                    <RefreshCw className="h-3.5 w-3.5" /> Tekrar dene
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Öneri soruları */}
+          {userCount < 3 && !replying && (
+            <div className="flex gap-2 overflow-x-auto border-t border-stone-800/60 px-4 py-2.5 thin-scroll">
+              {persona.starterQuestions.map((q) => (
+                <button key={q} onClick={() => ask(q)} className="chip shrink-0">
+                  {q}
+                </button>
+              ))}
+              <button
+                onClick={() => sendToAssistant('Bu röportaj için 3 ilginç ve özgün soru öner.')}
+                className="chip shrink-0 border-amber-500/40 text-amber-300"
+              >
+                <Lightbulb className="h-3.5 w-3.5" /> Asistandan soru iste
+              </button>
+            </div>
+          )}
+
+          {/* Giriş */}
+          <div className="border-t border-stone-800 bg-stone-900/80 p-3">
+            <div className="flex items-end gap-2">
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    ask();
+                  }
+                }}
+                rows={1}
+                placeholder={`${persona.name}'a bir soru sorun…`}
+                className="field max-h-32 min-h-[44px] flex-1 resize-none"
+              />
+              <button onClick={() => ask()} disabled={!input.trim() || replying} className="btn-primary h-11 w-11 shrink-0 p-0" title="Gönder">
+                <Send className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-stone-500">
+                {userCount === 0 ? 'En az bir soru sorduktan sonra gazete baskısı oluşturabilirsiniz.' : `${userCount} soru soruldu.`}
+              </p>
+              <div className="flex gap-2">
+                {newspaper && (
+                  <button onClick={() => setView('newspaper')} className="btn-ghost text-xs">
+                    <ArrowLeft className="h-3.5 w-3.5 rotate-180" /> Gazeteyi Gör
+                  </button>
+                )}
+                <button
+                  onClick={pressNewspaper}
+                  disabled={!canPress}
+                  className="btn bg-[#f4ecd8] font-display font-semibold text-stone-900 shadow-lg hover:bg-[#efe3c6]"
+                >
+                  {pressing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Newspaper className="h-4 w-4" />}
+                  {pressing ? 'Matbaada basılıyor…' : newspaper ? 'Yeniden Bas' : 'Gazete Baskısı Oluştur'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------- 3. AŞAMA: GAZETE ------------------------- */}
+      {view === 'newspaper' && persona && newspaper && (
+        <NewspaperPreview onBack={() => setView('studio')} onRegenerate={pressNewspaper} regenerating={pressing} />
+      )}
+    </div>
+  );
+}
