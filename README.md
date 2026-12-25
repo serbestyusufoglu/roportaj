@@ -11,7 +11,7 @@
 2. **Modül 2 — Tarihi Röportaj ve Nostaljik Gazete Çıktısı (`src/components/HistoricalInterview.tsx` & `src/components/NewspaperPreview.tsx`)**
    - **7 hazır tarihi şahsiyet** (Mustafa Kemal Atatürk, Fatih Sultan Mehmet, Mimar Sinan, İbn-i Sina, Marie Curie, Leonardo da Vinci, Nasreddin Hoca) + **Özel Tarihi Kişilik Ekle**.
    - Dönemin diline ve tarihi gerçekliğine sadık canlı röportaj stüdyosu.
-   - **TARİH-İ CEDİD GAZETESİ** mizanpajında sararmış gazete dokusu (`#f4ecd8`), çift sütunlu haber metni, dönem tarih damgası, gravür/sepya portre alanı, `html2canvas` ile **PNG İndir** ve **Yazdır**.
+   - Kişiye ve döneme göre otomatik seçilen + doğrudan düzenlenebilir gazete/ek adı, modern ve temiz **Tarih & Kültür Eki** mizanpajı (`#faf7f0`), 12 sütunlu editoryal düzen, portre ve konuk künyesi kutusu, `html2canvas` ile **PNG İndir** ve **Yazdır**.
 
 3. **Sağ Panel — Akıllı AI Asistanı ve Görsel Stüdyosu (`src/components/RightAiAssistant.tsx`)**
    - Sol paneldeki aktif hikâye, röportaj ve gazete içeriğini otomatik okuyan bağlama duyarlı sohbet.

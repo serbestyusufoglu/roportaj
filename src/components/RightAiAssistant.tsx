@@ -152,9 +152,9 @@ export default function RightAiAssistant() {
 
     if (persona) {
       return [
-        { label: '3 ilginç soru öner', text: `${persona.name} ile yaptığım röportaj için dönemine uygun 3 derin ve ilginç soru öner.`, mode: 'text' as AssistantMode },
-        { label: 'Manşet gravürü çiz', text: `${persona.name} için dönem gazetesi gravürü çiz`, mode: 'image' as AssistantMode },
-        { label: 'Çarpıcı manşet öner', text: 'Bu röportajdan çıkabilecek 3 çarpıcı dönem gazetesi manşeti öner.', mode: 'text' as AssistantMode },
+        { label: '3 ilginç soru öner', text: `${persona.name} ile yaptığım söyleşi için dönemine uygun 3 derin ve ilginç soru öner.`, mode: 'text' as AssistantMode },
+        { label: 'Editoryal portre çiz', text: `${persona.name} için gazete eki portresi çiz`, mode: 'image' as AssistantMode },
+        { label: 'Çarpıcı manşet öner', text: 'Bu söyleşiden çıkabilecek 3 çarpıcı tarih eki manşeti öner.', mode: 'text' as AssistantMode },
       ];
     }
 
@@ -171,28 +171,32 @@ export default function RightAiAssistant() {
       let chosenAspect: ImageAspect = aspect;
       let seedDescription = userText;
 
-      const refersStory =
-        lower.includes('hikâye') ||
-        lower.includes('hikaye') ||
-        lower.includes('kapak') ||
-        (activeTab === 'story' && story && (lower.includes('bu ') || lower.length < 28));
-
       const refersNewspaper =
         lower.includes('gazete') ||
         lower.includes('manşet') ||
         lower.includes('manset') ||
+        lower.includes('portre') ||
+        lower.includes('söyleşi') ||
+        lower.includes('soylesi') ||
         lower.includes('gravür') ||
         lower.includes('gravur') ||
-        (activeTab === 'interview' && persona && lower.includes('bu '));
+        (activeTab === 'interview' && Boolean(persona));
 
-      if (refersStory && story) {
-        kind = 'story-cover';
-        chosenAspect = 'landscape';
-        seedDescription = `Hikâye Başlığı: ${story.title}\nTür: ${GENRE_LABELS[story.input.genre]}\nKarakterler: ${story.input.characters}\nMekân: ${story.input.place}\nZaman: ${story.input.time}\nOlay: ${story.input.plot}\nÖzet: ${story.paragraphs.slice(0, 3).join(' ')}\nKullanıcı İsteği: ${userText}`;
-      } else if (refersNewspaper && (newspaper || persona)) {
+      const refersStory =
+        !refersNewspaper &&
+        (lower.includes('hikâye') ||
+          lower.includes('hikaye') ||
+          lower.includes('kapak') ||
+          (activeTab === 'story' && story && (lower.includes('bu ') || lower.length < 28)));
+
+      if (refersNewspaper && (newspaper || persona)) {
         kind = 'newspaper';
         chosenAspect = 'portrait';
         seedDescription = `${persona ? `${persona.name} (${persona.title}, ${persona.portraitPrompt})` : ''}\n${newspaper ? `Manşet: ${newspaper.headline} - ${newspaper.subheadline}` : ''}\nKullanıcı İsteği: ${userText}`;
+      } else if (refersStory && story) {
+        kind = 'story-cover';
+        chosenAspect = 'landscape';
+        seedDescription = `Hikâye Başlığı: ${story.title}\nTür: ${GENRE_LABELS[story.input.genre]}\nKarakterler: ${story.input.characters}\nMekân: ${story.input.place}\nZaman: ${story.input.time}\nOlay: ${story.input.plot}\nÖzet: ${story.paragraphs.slice(0, 3).join(' ')}\nKullanıcı İsteği: ${userText}`;
       }
 
       setLoadingHint('Sahne kurgulanıyor ve görsel çiziliyor…');
@@ -203,7 +207,7 @@ export default function RightAiAssistant() {
         kind === 'story-cover'
           ? 'Hikâyeniz için kapak görseli hazır! Tek tıkla hikâyeye ekleyebilir ya da gazete manşetine yerleştirebilirsiniz.'
           : kind === 'newspaper'
-            ? 'Dönem ruhuna uygun gravür hazır! Tek tıkla gazete manşetine yerleştirebilirsiniz.'
+            ? 'Editoryal portre görseli hazır! Tek tıkla gazete manşetine yerleştirebilirsiniz.'
             : 'Görsel oluşturuldu! Aşağıdaki butonlarla çalışmanıza ekleyebilirsiniz.';
 
       setMessages((prev) => [

@@ -48,6 +48,7 @@ export interface ChatMessage {
 
 export interface NewspaperData {
   newspaperName: string;
+  tagline: string;
   kicker: string;
   dateLine: string;
   city: string;

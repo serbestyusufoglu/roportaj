@@ -365,7 +365,7 @@ Yazım ilkeleri:
 
 function personaSystemInstruction(p: Persona): string {
   return `Sen ${p.name}'sın${p.years ? ` (${p.years})` : ''}. Kimliğin: ${p.title}. ${p.description}
-Şu anda zamanda yolculuk yapan bir muhabirle, "Tarih-i Cedid Gazetesi" için canlı bir röportaj yapıyorsun.
+Şu anda zamanda yolculuk yapan bir gazeteciyle, özel bir tarih ve kültür gazetesi eki için canlı bir söyleşi yapıyorsun.
 
 KURALLAR:
 - Daima birinci tekil şahısla, ${p.name} olarak konuş. Asla yapay zekâ olduğunu söyleme, rolden çıkma.
@@ -410,8 +410,8 @@ export async function generateNewspaper(persona: Persona, messages: ChatMessage[
     .map((m) => `${m.role === 'user' ? 'MUHABİR' : persona.name.toLocaleUpperCase('tr-TR')}: ${m.text}`)
     .join('\n\n');
 
-  const prompt = `Aşağıda ${persona.name} (${persona.years || persona.title}) ile yapılmış bir röportajın tam dökümü var.
-Bu röportajı, ${persona.name}'ın yaşadığı dönemin gazetelerinin ruhunu yansıtan, nostaljik bir gazete haberine dönüştür.
+  const prompt = `Aşağıda ${persona.name} (${persona.years || persona.title}) ile yapılmış bir söyleşinin tam dökümü var.
+Bu söyleşiyi; sade, okunaklı, modern bir gazete/dergi kültür-tarih eki mizanpajına uygun, hafif nostaljik bir sıcaklık taşıyan ama günümüz okurunun rahatça anlayacağı duru bir Türkçe haber metnine dönüştür.
 
 RÖPORTAJ DÖKÜMÜ:
 """
@@ -419,19 +419,20 @@ ${truncate(transcript, 14000)}
 """
 
 İSTENENLER:
-- newspaperName: Gazetenin adı. Varsayılan olarak "TARİH-İ CEDİD GAZETESİ" kullan.
-- kicker: Manşetin üstündeki kısa etiket (örn. "ÖZEL RÖPORTAJ", "ZAMAN ÖTESİNDEN HAVADİS").
-- dateLine: Röportajın geçtiği döneme uygun, inandırıcı bir tarih ifadesi (Osmanlı dönemi için Rumi/Hicri ay adları kullanabilirsin, örn. "29 Teşrinievvel 1339 / 1923").
-- city: Haberin yazıldığı şehir (dönemle uyumlu, örn. "Dersaadet", "Ankara", "Paris").
-- issueNumber: Sayı numarası (örn. "Sayı: 1453").
-- price: Döneme uygun fiyat (örn. "Fiyatı: 5 Kuruş", "10 Para").
-- headline: Çarpıcı, büyük harfe uygun, en fazla 9 kelimelik dönem üslubunda manşet.
-- subheadline: Merak uyandıran 1-2 cümlelik alt başlık / spot.
-- paragraphs: 6-9 paragraflık, gazete dilinde, röportajdaki gerçek cevaplara dayanan ve doğrudan alıntılar (tırnak içinde) içeren haber metni. İlk paragraf haberin özü olsun.
-- pullQuote: Röportajdan en etkileyici tek alıntı (tırnaksız).
-- imageCaption: ${persona.name}'ın gravürü için kısa, dönem üslubunda bir fotoğraf/gravür altı yazısı.
+- newspaperName: Röportaj yapılan kişiye, dönemine, şehrine veya uzmanlık alanına yakışan, 2-3 kelimelik, estetik, hafif nostaljik ama anlaşılır Türkçe bir gazete/ek adı seç. Kesinlikle "TARİH-İ CEDİD GAZETESİ" gibi ağır Osmanlıca tamlamalar kullanma. (Örnek tarzlar: Atatürk için "Cumhuriyet Postası", Fatih için "Boğaziçi Tarih Günlüğü", Mimar Sinan için "İstanbul Sanat & Mimari", İbn-i Sina için "Bilim ve Hikmet Postası", Marie Curie için "Bilim Dünyası Eki", Da Vinci için "Rönesans Sanat Günlüğü", Nasreddin Hoca için "Anadolu Sohbet Postası" veya kişiye özel benzer zarif bir ad).
+- tagline: Gazete adının altında yer alacak kısa, zarif alt açıklama (örn. "Haftalık Tarih, Kültür ve Düşünce Eki", "Özel Bilim ve Kültür Sayısı").
+- kicker: Manşetin üstündeki kısa editoryal kategori etiketi (örn. "ÖZEL SÖYLEŞİ", "TARİHTEN SESLER", "KAPAK KONUSU").
+- dateLine: Kişinin dönemine yakışan, anlaşılır Türkçe tarih ifadesi (örn. "29 Ekim 1923", "Mayıs 1453", "Sonbahar 1575", "Kasım 1911").
+- city: Söyleşinin geçtiği şehir, anlaşılır biçimde (örn. "Ankara", "İstanbul", "Edirne", "Buhara", "Paris", "Floransa", "Akşehir").
+- issueNumber: Sayı bilgisi (örn. "Özel Sayı · No: 12").
+- price: Yayın periyodu veya zarif ibare (örn. "Pazar Kültür Eki", "Özel Arşiv Nüshası").
+- headline: Çarpıcı, editoryal kalitede, TAMAMI BÜYÜK HARF OLMAYAN (Başlık Düzeninde / Title Case), en fazla 10 kelimelik gazete eki manşeti.
+- subheadline: Merak uyandıran, akıcı ve anlaşılır 1-2 cümlelik spot / alt başlık.
+- paragraphs: 5-7 paragraflık, modern kültür eki üslubunda (hafif nostaljik ama yalın ve akıcı Türkçe), söyleşideki gerçek cevaplara dayanan ve doğrudan alıntılar içeren haber/söyleşi metni. İlk paragraf güçlü bir giriş olsun.
+- pullQuote: Söyleşiden en etkileyici tek alıntı cümlesi (tırnaksız).
+- imageCaption: ${persona.name} portresi için kısa, zarif ve anlaşılır fotoğraf altı yazısı.
 
-Röportajda geçmeyen iddialar uydurma; dili akıcı ve okunaklı tut.`;
+Söyleşide geçmeyen iddialar uydurma; ağır ve ağdalı kalıplardan kaçın.`;
 
   const interaction = await runWithModelFallback((model) =>
     ai.interactions.create({
@@ -439,7 +440,7 @@ Röportajda geçmeyen iddialar uydurma; dili akıcı ve okunaklı tut.`;
       input: prompt,
       store: false,
       system_instruction:
-        'Sen yüz yıllık tecrübeye sahip, dönem gazeteciliğinde uzman bir başyazar ve editörsün. Çarpıcı manşetler atar, sütun haberlerini ustalıkla kurgularsın. Yalnızca istenen JSON şemasına uygun yanıt verirsin.',
+        'Sen prestijli bir Türkçe tarih ve kültür ekinin genel yayın yönetmenisin. Hafif nostaljik bir zarafeti, modern ve sade editoryal gazetecilikle birleştirirsin. Yalnızca istenen JSON şemasına uygun yanıt verirsin.',
       generation_config: { thinking_level: 'low' },
       response_format: {
         type: 'text',
@@ -448,6 +449,7 @@ Röportajda geçmeyen iddialar uydurma; dili akıcı ve okunaklı tut.`;
           type: 'object',
           properties: {
             newspaperName: { type: 'string' },
+            tagline: { type: 'string' },
             kicker: { type: 'string' },
             dateLine: { type: 'string' },
             city: { type: 'string' },
@@ -461,6 +463,7 @@ Röportajda geçmeyen iddialar uydurma; dili akıcı ve okunaklı tut.`;
           },
           required: [
             'newspaperName',
+            'tagline',
             'kicker',
             'dateLine',
             'city',
@@ -482,12 +485,13 @@ Röportajda geçmeyen iddialar uydurma; dili akıcı ve okunaklı tut.`;
   const paragraphs = (data.paragraphs || []).map((p) => p.trim()).filter(Boolean);
   if (!data.headline || paragraphs.length === 0) throw new Error('JSON empty newspaper');
   return {
-    newspaperName: data.newspaperName?.trim() || 'TARİH-İ CEDİD GAZETESİ',
-    kicker: data.kicker?.trim() || 'ÖZEL RÖPORTAJ',
+    newspaperName: data.newspaperName?.trim() || 'Tarih Postası',
+    tagline: data.tagline?.trim() || 'Haftalık Tarih, Kültür ve Düşünce Eki',
+    kicker: data.kicker?.trim() || 'ÖZEL SÖYLEŞİ',
     dateLine: data.dateLine?.trim() || '',
-    city: data.city?.trim() || 'Dersaadet',
-    issueNumber: data.issueNumber?.trim() || 'Sayı: 1',
-    price: data.price?.trim() || 'Fiyatı: 5 Kuruş',
+    city: data.city?.trim() || 'İstanbul',
+    issueNumber: data.issueNumber?.trim() || 'Özel Sayı · No: 1',
+    price: data.price?.trim() || 'Kültür & Tarih Eki',
     headline: data.headline.trim(),
     subheadline: data.subheadline?.trim() || '',
     paragraphs,
@@ -546,7 +550,7 @@ const STYLE_SUFFIX: Record<ImagePromptKind, string> = {
   'story-cover':
     'cinematic book cover illustration, painterly digital art, rich atmospheric lighting, highly detailed, no text, no letters',
   newspaper:
-    'vintage 19th century newspaper engraving, black and white etching, fine cross-hatching, old print texture, no text, no letters',
+    'editorial historical portrait illustration, warm archival magazine photography aesthetic, dignified natural lighting, fine detail, clean composition, no text, no letters',
   free: 'highly detailed, beautiful composition, professional illustration, no text',
 };
 

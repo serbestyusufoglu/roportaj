@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Download, ImagePlus, Loader2, Printer, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  ImagePlus,
+  Loader2,
+  Palette,
+  PencilLine,
+  Printer,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { generateImage } from '../services/geminiService';
+import type { NewspaperData, Persona } from '../types';
 import { downloadElementAsPng, printElement, slugify } from '../utils/helpers';
 import { toVintageDataUrl } from '../utils/image';
 
@@ -11,37 +23,62 @@ interface Props {
   regenerating: boolean;
 }
 
-const upper = (s: string) => s.toLocaleUpperCase('tr-TR');
+/** Kişiliğe ve döneme göre tek tıkla seçilebilecek alternatif gazete/ek adları */
+function getSuggestedNames(persona: Persona, currentName: string): string[] {
+  const personaPresets: Record<string, string[]> = {
+    ataturk: ['Cumhuriyet Postası', 'Ankara Tarih Eki', 'Ulus Kültür Günlüğü'],
+    fatih: ['Boğaziçi Tarih Günlüğü', 'İstanbul Kültür Eki', 'Asırların İzinde'],
+    sinan: ['İstanbul Sanat & Mimari', 'Kubbe ve Taş Eki', 'Mimarlık Günlüğü'],
+    ibnisina: ['Bilim ve Hikmet Postası', 'Şark Bilim Eki', 'Tıp ve Felsefe Günlüğü'],
+    curie: ['Bilim Dünyası Eki', 'Paris Bilim Postası', 'Keşif ve Bilim Günlüğü'],
+    davinci: ['Rönesans Sanat Günlüğü', 'Floransa Kültür Eki', 'Sanat ve Keşif Postası'],
+    nasreddin: ['Anadolu Sohbet Postası', 'Akşehir Kültür Eki', 'Anadolu Bilgelik Günlüğü'],
+  };
 
-/** Paragrafları iki sütuna, karakter uzunluğuna göre dengeli dağıtır (sol sütunda görsel olduğu için daha az metin). */
-function splitColumns(paragraphs: string[], leftShare = 0.4): [string[], string[]] {
+  const base = personaPresets[persona.id] ?? [
+    `${persona.name.split(' ').slice(-1)[0]} Dönemi Özel Eki`,
+    'Tarih & Kültür Postası',
+    'Zamanın İzinde Eki',
+  ];
+
+  const extras = ['Tarih Postası', 'Pazar Tarih & Kültür Eki'];
+  const all = [currentName, ...base, ...extras].filter(Boolean);
+  return Array.from(new Set(all)).slice(0, 5);
+}
+
+/** Alt devam paragraflarını karakter sayısına göre iki dengeli sütuna böler. */
+function splitBalancedColumns(paragraphs: string[]): [string[], string[]] {
+  if (paragraphs.length <= 1) return [paragraphs, []];
   const total = paragraphs.reduce((sum, p) => sum + p.length, 0);
   const left: string[] = [];
   const right: string[] = [];
   let acc = 0;
-  paragraphs.forEach((p, i) => {
-    if (i === 0 || acc + p.length / 2 <= total * leftShare) {
+  paragraphs.forEach((p, idx) => {
+    if (idx === 0 || (acc + p.length * 0.5 <= total * 0.52 && idx < paragraphs.length - 1)) {
       left.push(p);
       acc += p.length;
-    } else right.push(p);
+    } else {
+      right.push(p);
+    }
   });
-  if (right.length === 0 && left.length > 1) right.push(left.pop()!);
   return [left, right];
 }
 
 export default function NewspaperPreview({ onBack, onRegenerate, regenerating }: Props) {
-  const { newspaper, newspaperImage, setNewspaperImage, persona, sendToAssistant, notify } = useApp();
+  const { newspaper, setNewspaper, newspaperImage, setNewspaperImage, persona, sendToAssistant, notify } = useApp();
+  const [vintageMode, setVintageMode] = useState(false);
   const [processed, setProcessed] = useState<string | null>(null);
   const [imgLoading, setImgLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [editing, setEditing] = useState(false);
   const areaRef = useRef<HTMLDivElement>(null);
   const autoRef = useRef<unknown>(null);
 
-  // Görseli sepya gravür efektine dönüştür (PNG çıktısında da görünsün diye piksellere uygulanır)
+  // Nostaljik sepya modu seçildiğinde piksellere uygula (PNG indirmede korunması için)
   useEffect(() => {
     let cancelled = false;
     setProcessed(null);
-    if (newspaperImage) {
+    if (vintageMode && newspaperImage) {
       toVintageDataUrl(newspaperImage).then((res) => {
         if (!cancelled) setProcessed(res);
       });
@@ -49,23 +86,23 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     return () => {
       cancelled = true;
     };
-  }, [newspaperImage]);
+  }, [newspaperImage, vintageMode]);
 
   const generatePortrait = async () => {
     if (!persona) return;
     setImgLoading(true);
     try {
-      const prompt = `${persona.portraitPrompt}, vintage newspaper engraving, black and white etching, fine cross-hatching, 19th century print illustration, no text, no letters`;
+      const prompt = `${persona.portraitPrompt}, warm editorial portrait illustration for a modern history magazine supplement, dignified natural lighting, fine artistic detail, clean subtle background, no text, no letters`;
       const img = await generateImage(prompt, 'portrait');
       setNewspaperImage(img.url);
     } catch {
-      notify('Gravür oluşturulamadı.', 'error');
+      notify('Portre görseli oluşturulamadı.', 'error');
     } finally {
       setImgLoading(false);
     }
   };
 
-  // Gazete ilk kez basıldığında görsel yoksa otomatik gravür üret
+  // İlk baskıda görsel yoksa otomatik portre üret
   useEffect(() => {
     if (newspaper && !newspaperImage && autoRef.current !== newspaper) {
       autoRef.current = newspaper;
@@ -74,16 +111,28 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newspaper]);
 
-  const [leftCol, rightCol] = useMemo(() => splitColumns(newspaper?.paragraphs ?? []), [newspaper]);
+  const heroParagraphs = useMemo(() => (newspaper?.paragraphs ?? []).slice(0, 3), [newspaper]);
+  const restParagraphs = useMemo(() => (newspaper?.paragraphs ?? []).slice(3), [newspaper]);
+  const [bottomLeft, bottomRight] = useMemo(() => splitBalancedColumns(restParagraphs), [restParagraphs]);
 
   if (!newspaper || !persona) return null;
+
+  const updateField = <K extends keyof NewspaperData>(field: K, value: NewspaperData[K]) => {
+    setNewspaper({ ...newspaper, [field]: value });
+  };
+
+  const suggestedNames = getSuggestedNames(persona, newspaper.newspaperName);
 
   const handlePng = async () => {
     if (!areaRef.current) return;
     setDownloading(true);
     try {
-      await downloadElementAsPng(areaRef.current, `${slugify(newspaper.newspaperName)}-${slugify(persona.name)}.png`);
-      notify('Gazete sayfası PNG olarak indirildi.', 'success');
+      await downloadElementAsPng(
+        areaRef.current,
+        `${slugify(newspaper.newspaperName)}-${slugify(persona.name)}.png`,
+        '#faf7f0',
+      );
+      notify('Gazete eki PNG olarak indirildi.', 'success');
     } catch (err) {
       console.error(err);
       notify('PNG oluşturulamadı. Lütfen tekrar deneyin.', 'error');
@@ -96,23 +145,41 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     if (areaRef.current) printElement(areaRef.current, newspaper.newspaperName);
   };
 
-  const displayImage = processed ?? newspaperImage;
-  const rule = 'border-t border-[#1f1a14]';
+  const displayImage = vintageMode ? (processed ?? newspaperImage) : newspaperImage;
+  const tagline = newspaper.tagline || 'Haftalık Tarih, Kültür ve Düşünce Eki';
 
   return (
     <div className="animate-fade-in space-y-4">
-      {/* Araç çubuğu */}
+      {/* Üst araç çubuğu */}
       <div className="panel flex flex-wrap items-center gap-2 px-4 py-3">
         <button onClick={onBack} className="btn-ghost">
           <ArrowLeft className="h-4 w-4" /> Stüdyoya Dön
         </button>
         <button onClick={onRegenerate} disabled={regenerating} className="btn-ghost">
-          {regenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Yeniden Bas
+          {regenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Yeniden Yaz
+        </button>
+        <button
+          onClick={() => setEditing((v) => !v)}
+          className={`btn-ghost ${editing ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : ''}`}
+        >
+          <PencilLine className="h-4 w-4 text-amber-400" />
+          {editing ? 'Düzenlemeyi Kapat' : 'Gazete Adı & Başlığı Düzenle'}
         </button>
         <button onClick={generatePortrait} disabled={imgLoading} className="btn-ghost">
-          {imgLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />} Gravürü Yenile
+          {imgLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />} Portreyi Yenile
         </button>
-        <button onClick={() => sendToAssistant('Bu gazete haberine uygun bir manşet görseli çiz', 'image')} className="btn-ghost">
+        <button
+          onClick={() => setVintageMode((v) => !v)}
+          className="btn-ghost"
+          title="Portre renk tonunu değiştir"
+        >
+          <Palette className="h-4 w-4 text-amber-400" />
+          {vintageMode ? 'Doğal Renk' : 'Sepya Ton'}
+        </button>
+        <button
+          onClick={() => sendToAssistant(`${persona.name} söyleşisi için editoryal kapak portresi çiz`, 'image')}
+          className="btn-ghost"
+        >
           <Sparkles className="h-4 w-4 text-amber-400" /> Asistanla Görsel
         </button>
         <div className="flex-1" />
@@ -124,153 +191,319 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
         </button>
       </div>
 
-      {/* Gazete sayfası */}
+      {/* Hızlı düzenleme çekmecesi */}
+      {editing && (
+        <div className="panel animate-fade-in space-y-3 border-amber-500/30 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-amber-200">Gazete Eki Bilgilerini Özelleştirin</h3>
+              <p className="text-xs text-stone-400">
+                Yaptığınız değişiklikler anında sayfaya ve indirilecek PNG/Yazdır çıktısına yansır.
+              </p>
+            </div>
+            <button onClick={() => setEditing(false)} className="btn-primary px-3 py-1.5 text-xs">
+              <Check className="h-3.5 w-3.5" /> Tamam
+            </button>
+          </div>
+
+          {/* Tek tıkla önerilen isimler */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-stone-400">Önerilen Adlar:</span>
+            {suggestedNames.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => updateField('newspaperName', name)}
+                className={`chip text-xs ${
+                  newspaper.newspaperName === name
+                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                    : ''
+                }`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="label">Gazete / Ek Adı</label>
+              <input
+                className="field"
+                value={newspaper.newspaperName}
+                onChange={(e) => updateField('newspaperName', e.target.value)}
+                placeholder="Örn: Tarih Postası"
+              />
+            </div>
+            <div>
+              <label className="label">Alt Slogan</label>
+              <input
+                className="field"
+                value={tagline}
+                onChange={(e) => updateField('tagline', e.target.value)}
+                placeholder="Haftalık Tarih ve Kültür Eki"
+              />
+            </div>
+            <div>
+              <label className="label">Şehir</label>
+              <input
+                className="field"
+                value={newspaper.city}
+                onChange={(e) => updateField('city', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">Tarih</label>
+              <input
+                className="field"
+                value={newspaper.dateLine}
+                onChange={(e) => updateField('dateLine', e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label">Ana Manşet</label>
+              <input
+                className="field"
+                value={newspaper.headline}
+                onChange={(e) => updateField('headline', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">Alt Başlık (Spot)</label>
+              <input
+                className="field"
+                value={newspaper.subheadline}
+                onChange={(e) => updateField('subheadline', e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modern & Temiz Gazete/Dergi Eki Sayfası */}
       <div className="thin-scroll overflow-x-auto rounded-2xl bg-stone-950/40 p-3 sm:p-6">
         <div
           id="newspaper-print-area"
           ref={areaRef}
           lang="tr"
-          className="newspaper-paper mx-auto font-news shadow-2xl shadow-black/60"
-          style={{ width: 860, padding: '34px 38px 28px' }}
+          className="newspaper-paper mx-auto shadow-2xl shadow-black/50"
+          style={{ width: 880, padding: '32px 44px 30px' }}
         >
-          {/* Üst şerit */}
-          <div className="flex items-center justify-between text-[11px] tracking-[0.12em]">
-            <span>{upper(newspaper.issueNumber)}</span>
-            <span className="italic tracking-normal">Günlük Siyasi, İlmi ve Edebi Türkçe Gazetedir</span>
-            <span>{upper(newspaper.price)}</span>
-          </div>
-          <div className={`${rule} mt-2`} />
+          {/* Üst editoryal vurgu çizgisi */}
+          <div className="h-[4px] w-full bg-[#8b2e1f]" />
 
-          {/* Gazete adı */}
-          <h1
-            className="py-3 text-center font-display font-black leading-none text-[#14110d]"
-            style={{ fontSize: newspaper.newspaperName.length > 22 ? 50 : 62, letterSpacing: '0.01em' }}
-          >
-            {upper(newspaper.newspaperName)}
-          </h1>
-          <p className="-mt-1 mb-2 text-center text-[11px] italic">
-            Sahib-i İmtiyaz ve Müdür-i Mesul: Zaman Kalemi Matbaası · Her gün neşrolunur
-          </p>
-
-          {/* Çift çizgi + tarih damgası */}
-          <div className="border-t-[3px] border-[#1f1a14]" />
-          <div className={`${rule} mt-[3px]`} />
-          <div className="flex items-center justify-between py-1.5 text-[12px] font-bold tracking-[0.08em]">
-            <span>{upper(newspaper.city)}</span>
-            <span className="rounded-sm border border-[#1f1a14] px-3 py-0.5">{newspaper.dateLine}</span>
-            <span>RÖPORTAJ NÜSHASI</span>
-          </div>
-          <div className={rule} />
-          <div className={`border-t-[3px] border-[#1f1a14] mt-[3px]`} />
-
-          {/* Manşet */}
-          <div className="mt-5 text-center">
-            <span className="inline-block border border-[#1f1a14] px-3 py-0.5 text-[11px] font-bold tracking-[0.3em]">
-              {upper(newspaper.kicker)}
-            </span>
-            <h2
-              className="mx-auto mt-3 font-display font-black leading-[1.04] text-[#14110d]"
-              style={{ fontSize: newspaper.headline.length > 55 ? 36 : 44 }}
-            >
-              {upper(newspaper.headline)}
-            </h2>
-            {newspaper.subheadline && (
-              <p className="mx-auto mt-3 max-w-[680px] font-display text-[18px] italic leading-snug text-[#2b2118]">
-                {newspaper.subheadline}
-              </p>
-            )}
-            <div className="mt-4 flex items-center justify-center gap-3 text-[13px]">
-              <span className="h-px w-24 bg-[#1f1a14]" />
-              <span>✦ ✦ ✦</span>
-              <span className="h-px w-24 bg-[#1f1a14]" />
+          {/* Üst yayın bilgi şeridi */}
+          <div className="flex items-center justify-between border-b border-[#d8d0c3] py-2 font-sans text-[11px] font-medium tracking-[0.08em] text-[#57534e]">
+            <div className="flex items-center gap-2">
+              <span className="inline-block h-2 w-2 bg-[#8b2e1f]" />
+              <span className="font-semibold uppercase text-[#292524]">{newspaper.price}</span>
+              <span>·</span>
+              <span>{newspaper.issueNumber}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#292524]">{newspaper.city}</span>
+              {newspaper.dateLine && (
+                <>
+                  <span>·</span>
+                  <span>{newspaper.dateLine}</span>
+                </>
+              )}
             </div>
           </div>
 
-          {/* İki sütunlu mizanpaj */}
-          <div className="mt-4 grid grid-cols-2">
-            {/* Sol sütun */}
-            <div className="border-r border-[#1f1a14]/70 pr-5">
-              <figure className="mb-4">
-                <div className="border-2 border-[#1f1a14] bg-[#e9dfc4] p-1">
+          {/* Gazete / Ek Serlevhası (Masthead) + Sağ Kapak Konuğu Kulakçığı */}
+          <header className="grid grid-cols-12 items-center gap-6 py-5">
+            <div className="col-span-8">
+              <div className="group inline-flex items-start gap-2">
+                <h1
+                  onClick={() => setEditing(true)}
+                  title="Gazete adını düzenlemek için tıklayın"
+                  className="cursor-pointer font-display font-bold tracking-tight text-[#18181b]"
+                  style={{
+                    fontSize: newspaper.newspaperName.length > 24 ? 36 : 44,
+                    lineHeight: 1.15,
+                  }}
+                >
+                  {newspaper.newspaperName}
+                </h1>
+                <button
+                  type="button"
+                  data-html2canvas-ignore="true"
+                  onClick={() => setEditing((v) => !v)}
+                  className="mt-2 rounded-md p-1 text-[#78716c] opacity-0 transition hover:bg-[#ebe4d6] hover:text-[#1c1917] group-hover:opacity-100"
+                  title="Gazete adını düzenle"
+                >
+                  <PencilLine className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="mt-1 font-serif text-[13px] italic text-[#57534e]">{tagline}</p>
+            </div>
+
+            <div className="col-span-4 border-l-2 border-[#8b2e1f] pl-4">
+              <p className="font-sans text-[10px] font-bold uppercase tracking-[0.2em] text-[#8b2e1f]">
+                Kapak Konuğu
+              </p>
+              <p className="mt-0.5 font-display text-[17px] font-bold leading-snug text-[#18181b]">
+                {persona.name}
+              </p>
+              <p className="mt-0.5 font-sans text-[11.5px] leading-snug text-[#57534e]">
+                {persona.title}
+                {persona.years ? ` (${persona.years})` : ''}
+              </p>
+            </div>
+          </header>
+
+          {/* Editoryal çift ayırıcı çizgi */}
+          <div className="border-t-2 border-[#1c1917]" />
+          <div className="mt-[2px] border-t border-[#d8d0c3]" />
+
+          {/* Manşet & Spot Alanı */}
+          <div className="pt-6">
+            <div className="flex items-center gap-2.5">
+              <span className="bg-[#8b2e1f] px-2.5 py-0.5 font-sans text-[10.5px] font-bold uppercase tracking-[0.18em] text-[#faf7f0]">
+                {newspaper.kicker}
+              </span>
+              <span className="font-sans text-[11.5px] font-medium text-[#78716c]">
+                Özel Tarih Söyleşisi
+              </span>
+            </div>
+
+            <h2
+              className="mt-3 font-display font-bold text-[#18181b]"
+              style={{
+                fontSize: newspaper.headline.length > 65 ? 30 : 36,
+                lineHeight: 1.18,
+              }}
+            >
+              {newspaper.headline}
+            </h2>
+
+            {newspaper.subheadline && (
+              <p className="mt-3 max-w-[760px] font-serif text-[16.5px] leading-[1.58] text-[#44403c]">
+                {newspaper.subheadline}
+              </p>
+            )}
+          </div>
+
+          {/* Ana Gövde: 12 Sütunlu Editoryal Mizanpaj */}
+          <div className="mt-6 grid grid-cols-12 gap-7 border-t border-[#ded7ca] pt-6">
+            {/* Sol 5 Sütun: Portre + Fotoğraf Altı + Konuk Künyesi */}
+            <div className="col-span-5 space-y-4">
+              <figure>
+                <div className="border border-[#d4cbbd] bg-[#f1ebe0] p-2">
                   {displayImage ? (
                     <div
                       role="img"
                       aria-label={persona.name}
                       className="w-full bg-cover bg-center"
                       style={{
-                        aspectRatio: '3 / 4',
+                        aspectRatio: '4 / 5',
                         backgroundImage: `url("${displayImage}")`,
-                        filter: processed ? undefined : 'grayscale(1) sepia(0.6) contrast(1.15)',
                       }}
                     />
                   ) : (
                     <div
-                      className="flex w-full flex-col items-center justify-center gap-3 bg-[#ddd0b0] text-[#5a4a35]"
-                      style={{ aspectRatio: '3 / 4' }}
+                      className="flex w-full flex-col items-center justify-center gap-3 bg-[#e7dfd1] text-[#6b5e4c]"
+                      style={{ aspectRatio: '4 / 5' }}
                     >
                       {imgLoading ? (
                         <>
-                          <Loader2 className="h-8 w-8 animate-spin" data-html2canvas-ignore="true" />
-                          <span className="text-sm italic">Gravür hakkediliyor…</span>
+                          <Loader2 className="h-7 w-7 animate-spin" data-html2canvas-ignore="true" />
+                          <span className="font-serif text-xs italic">Portre hazırlanıyor…</span>
                         </>
                       ) : (
-                        <span className="font-display text-6xl font-black opacity-60">{persona.initials}</span>
+                        <span className="font-display text-5xl font-bold opacity-50">{persona.initials}</span>
                       )}
                     </div>
                   )}
                 </div>
-                <figcaption className="mt-1.5 text-center text-[12px] italic leading-snug">{newspaper.imageCaption}</figcaption>
+                <figcaption className="mt-2 border-b border-[#e4ddd0] pb-2 font-serif text-[12px] italic leading-relaxed text-[#57534e]">
+                  {newspaper.imageCaption}
+                </figcaption>
               </figure>
 
-              <div className="space-y-3 text-justify text-[14.5px] leading-[1.6]">
-                {leftCol.map((p, i) =>
+              {/* Konuk Künyesi / Editoryal Bilgi Kutusu */}
+              <div className="border border-[#e0d8c8] bg-[#f3ede2] p-3.5">
+                <p className="font-sans text-[10px] font-bold uppercase tracking-[0.18em] text-[#8b2e1f]">
+                  Tarihten Portre
+                </p>
+                <p className="mt-1 font-display text-[15px] font-bold text-[#1c1917]">
+                  {persona.name}
+                  {persona.years ? (
+                    <span className="ml-1.5 font-sans text-[11.5px] font-normal text-[#57534e]">
+                      ({persona.years})
+                    </span>
+                  ) : null}
+                </p>
+                <p className="mt-1.5 font-serif text-[12.5px] leading-[1.55] text-[#44403c]">
+                  {persona.description}
+                </p>
+              </div>
+            </div>
+
+            {/* Sağ 7 Sütun: Giriş Paragrafları + Vurgulu Alıntı */}
+            <div className="col-span-7 flex flex-col justify-between space-y-4 font-serif text-[14.5px] leading-[1.74] text-[#292524]">
+              <div className="space-y-4">
+                {heroParagraphs.slice(0, 2).map((p, i) =>
                   i === 0 ? (
-                    <p key={i}>
-                      <span className="float-left mr-1.5 mt-[3px] font-display text-[46px] font-black leading-[0.8]">{p.charAt(0)}</span>
+                    <p key={i} className="text-justify">
+                      <span className="float-left mr-2.5 mt-1 font-display text-[48px] font-bold leading-[0.82] text-[#8b2e1f]">
+                        {p.charAt(0)}
+                      </span>
                       {p.slice(1)}
                     </p>
                   ) : (
-                    <p key={i} className="indent-5">
+                    <p key={i} className="text-justify">
                       {p}
                     </p>
                   ),
                 )}
-              </div>
-            </div>
 
-            {/* Sağ sütun */}
-            <div className="pl-5">
-              {newspaper.pullQuote && (
-                <blockquote className="mb-4 border-y-2 border-[#1f1a14] px-2 py-3 text-center">
-                  <span className="block font-display text-[40px] leading-[0.6]">“</span>
-                  <p className="font-display text-[19px] font-semibold italic leading-snug">{newspaper.pullQuote}</p>
-                  <p className="mt-2 text-[11px] font-bold tracking-[0.2em]">— {upper(persona.name)}</p>
-                </blockquote>
-              )}
-              <div className="space-y-3 text-justify text-[14.5px] leading-[1.6]">
-                {rightCol.map((p, i) => (
-                  <p key={i} className="indent-5">
+                {newspaper.pullQuote && (
+                  <blockquote className="my-2 border-l-[3px] border-[#8b2e1f] bg-[#f3ede2]/85 py-3 pl-4 pr-3">
+                    <p className="font-display text-[17px] font-semibold italic leading-[1.45] text-[#1c1917]">
+                      “{newspaper.pullQuote}”
+                    </p>
+                    <footer className="mt-1.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8b2e1f]">
+                      — {persona.name}
+                    </footer>
+                  </blockquote>
+                )}
+
+                {heroParagraphs.slice(2).map((p, i) => (
+                  <p key={`h3-${i}`} className="text-justify">
                     {p}
                   </p>
                 ))}
               </div>
-
-              <div className="mt-5 border-[3px] border-double border-[#1f1a14] p-3 text-center">
-                <p className="text-[10px] font-bold tracking-[0.35em]">İLÂN</p>
-                <p className="mt-1 font-display text-[15px] font-bold">ZAMAN KALEMİ MATBAASI</p>
-                <p className="text-[11.5px] italic leading-snug">
-                  Her nevi hikâye, röportaj ve hatırat itina ile tab olunur. Müracaat mahalli: Hayal Sokağı, No: 1923
-                </p>
-              </div>
             </div>
           </div>
 
-          {/* Alt bilgi */}
-          <div className={`${rule} mt-5`} />
-          <div className="flex items-center justify-between pt-1.5 text-[10.5px] italic">
-            <span>Muhabirimiz zamanda yolculuk ederek bu mülakatı bizzat icra etmiştir.</span>
-            <span>Yapay zekâ ile tasavvur edilmiştir.</span>
-          </div>
+          {/* Alt Devam Sütunları (4. ve sonraki paragraflar için 2 sütunlu dengeli akış) */}
+          {restParagraphs.length > 0 && (
+            <div className="mt-6 grid grid-cols-2 gap-7 border-t border-[#ded7ca] pt-5 font-serif text-[14.5px] leading-[1.74] text-[#292524]">
+              <div className="space-y-3.5 text-justify">
+                {bottomLeft.map((p, i) => (
+                  <p key={`bl-${i}`}>{p}</p>
+                ))}
+              </div>
+              <div className="space-y-3.5 border-l border-[#e6dfd2] pl-7 text-justify">
+                {bottomRight.map((p, i) => (
+                  <p key={`br-${i}`}>{p}</p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Alt Sayfa Künyesi */}
+          <footer className="mt-7 flex items-center justify-between border-t border-[#cfc7b8] pt-2.5 font-sans text-[11px] text-[#78716c]">
+            <span className="font-medium text-[#44403c]">{newspaper.newspaperName} · Özel Söyleşi Arşivi</span>
+            <span>Zaman Kalemi Kültür &amp; Tarih Stüdyosu</span>
+            <span className="font-semibold text-[#292524]">Sayfa 01</span>
+          </footer>
         </div>
       </div>
     </div>
