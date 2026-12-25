@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   BookOpen,
   Check,
   Clipboard,
@@ -72,7 +73,7 @@ function Ornament({ className = '' }: { className?: string }) {
 }
 
 export default function StoryGenerator() {
-  const { storyInput, setStoryInput, story, setStory, sendToAssistant, notify, openSettings } = useApp();
+  const { storyInput, setStoryInput, story, setStory, saveCurrentStoryToArchive, sendToAssistant, notify, openSettings } = useApp();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -263,6 +264,9 @@ export default function StoryGenerator() {
             </button>
             <button onClick={handlePdf} disabled={pdfLoading} className="btn-ghost">
               {pdfLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />} PDF
+            </button>
+            <button onClick={() => void saveCurrentStoryToArchive()} className="btn-ghost text-amber-200 hover:border-amber-500/50">
+              <BookmarkPlus className="h-4 w-4 text-amber-400" /> Arşivime Kaydet
             </button>
             <div className="flex-1" />
             <button

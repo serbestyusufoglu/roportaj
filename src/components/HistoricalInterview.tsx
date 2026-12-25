@@ -16,12 +16,40 @@ import {
 import { useApp } from '../context/AppContext';
 import { PERSONAS, createCustomPersona } from '../data/personas';
 import { friendlyError, generateNewspaper, interviewReply, MissingApiKeyError } from '../services/geminiService';
+import { fetchPersonaWikiImages } from '../services/wikipediaService';
 import type { ChatMessage, Persona } from '../types';
 import { uid } from '../utils/helpers';
 import NewspaperPreview from './NewspaperPreview';
 
-function Avatar({ persona, size = 'md' }: { persona: Persona; size?: 'sm' | 'md' | 'lg' }) {
-  const cls = size === 'lg' ? 'h-16 w-16 text-xl' : size === 'sm' ? 'h-8 w-8 text-xs' : 'h-11 w-11 text-sm';
+function Avatar({
+  persona,
+  photoUrl,
+  size = 'md',
+}: {
+  persona: Persona;
+  photoUrl?: string;
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const cls = size === 'lg' ? 'h-16 w-16 text-xl' : size === 'sm' ? 'h-8 w-8 text-xs' : 'h-12 w-12 text-sm';
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [photoUrl]);
+
+  if (photoUrl && !imgFailed) {
+    return (
+      <img
+        src={photoUrl}
+        alt={persona.name}
+        crossOrigin="anonymous"
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={`${cls} shrink-0 rounded-full object-cover object-[center_18%] shadow-lg ring-2 ring-amber-300/30`}
+      />
+    );
+  }
+
   return (
     <div
       className={`grid shrink-0 place-items-center rounded-full bg-gradient-to-br ${persona.gradient} ${cls} font-display font-bold text-amber-50 shadow-lg ring-2 ring-amber-200/20`}
@@ -48,6 +76,7 @@ export default function HistoricalInterview() {
     newspaper,
     setNewspaper,
     setNewspaperImage,
+    setNewspaperImageCredit,
     sendToAssistant,
     notify,
     openSettings,
@@ -59,11 +88,41 @@ export default function HistoricalInterview() {
   const [replying, setReplying] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [pressing, setPressing] = useState(false);
+  const [portraits, setPortraits] = useState<Record<string, string>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const userCount = messages.filter((m) => m.role === 'user').length;
   const canPress = userCount >= 1 && messages[messages.length - 1]?.role === 'model' && !replying && !pressing;
   const stage = view === 'select' || !persona ? 1 : view === 'studio' ? 2 : 3;
+
+  // Hazır tarihi şahsiyetlerin orijinal Vikipedi portrelerini arka planda yükle
+  useEffect(() => {
+    let cancelled = false;
+    PERSONAS.forEach((p) => {
+      fetchPersonaWikiImages(p).then((imgs) => {
+        if (!cancelled && imgs[0]?.thumbUrl) {
+          setPortraits((prev) => (prev[p.id] ? prev : { ...prev, [p.id]: imgs[0].thumbUrl }));
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Özel eklenen tarihi şahsiyetin Vikipedi portresini de getir
+  useEffect(() => {
+    if (!persona || portraits[persona.id]) return;
+    let cancelled = false;
+    fetchPersonaWikiImages(persona).then((imgs) => {
+      if (!cancelled && imgs[0]?.thumbUrl) {
+        setPortraits((prev) => ({ ...prev, [persona.id]: imgs[0].thumbUrl }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [persona, portraits]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -79,6 +138,7 @@ export default function HistoricalInterview() {
       setMessages([{ id: uid(), role: 'model', text: p.greeting }]);
       setNewspaper(null);
       setNewspaperImage(null);
+      setNewspaperImageCredit(null);
       setChatError(null);
     }
     setView('studio');
@@ -127,6 +187,7 @@ export default function HistoricalInterview() {
     setMessages([{ id: uid(), role: 'model', text: persona.greeting }]);
     setNewspaper(null);
     setNewspaperImage(null);
+    setNewspaperImageCredit(null);
     setChatError(null);
   };
 
@@ -137,7 +198,7 @@ export default function HistoricalInterview() {
       const data = await generateNewspaper(persona, messages);
       setNewspaper(data);
       setView('newspaper');
-      notify('Gazete matbaadan çıktı!', 'success');
+      notify('Gazete eki hazırlandı!', 'success');
     } catch (err) {
       notify(friendlyError(err), 'error');
       if (err instanceof MissingApiKeyError) openSettings();
@@ -188,7 +249,7 @@ export default function HistoricalInterview() {
           <div>
             <h2 className="font-display text-2xl font-semibold text-stone-50">Kiminle söyleşmek istersiniz?</h2>
             <p className="mt-1 text-sm text-stone-400">
-              Bir tarihi şahsiyet seçin; yapay zekâ onun dönemine, üslubuna ve tarihi gerçekliğine sadık kalarak cevap verecek.
+              Bir tarihi şahsiyet seçin; söyleşi sonunda orijinal Wikipedia / Wikimedia arşiv görselleriyle özel gazete eki oluşturun.
             </p>
           </div>
 
@@ -203,7 +264,7 @@ export default function HistoricalInterview() {
               >
                 <div className={`absolute -right-8 -top-8 h-24 w-24 rounded-full bg-gradient-to-br ${p.gradient} opacity-20 blur-2xl transition group-hover:opacity-40`} />
                 <div className="relative flex items-start gap-3">
-                  <Avatar persona={p} />
+                  <Avatar persona={p} photoUrl={portraits[p.id]} />
                   <div className="min-w-0">
                     <h3 className="font-display text-base font-semibold leading-tight text-stone-50">{p.name}</h3>
                     <p className="mt-0.5 text-xs text-amber-300/80">{p.years}</p>
@@ -225,7 +286,7 @@ export default function HistoricalInterview() {
                 </div>
                 <div>
                   <h3 className="font-display text-base font-semibold text-stone-50">Özel Tarihi Kişilik Ekle</h3>
-                  <p className="text-xs text-stone-500">Aklınızdaki herhangi bir isim</p>
+                  <p className="text-xs text-stone-500">Wikipedia görseli otomatik bulunur</p>
                 </div>
               </div>
               <input
@@ -233,7 +294,7 @@ export default function HistoricalInterview() {
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-                placeholder="Örn: Yunus Emre, Piri Reis, Cleopatra"
+                placeholder="Örn: Piri Reis, Sabiha Gökçen, Yunus Emre"
               />
               <input
                 className="field mb-3"
@@ -255,7 +316,7 @@ export default function HistoricalInterview() {
         <div className="panel flex h-[calc(100vh-260px)] min-h-[560px] animate-fade-in flex-col overflow-hidden">
           {/* Başlık */}
           <div className="flex flex-wrap items-center gap-3 border-b border-stone-800 bg-stone-900/80 px-4 py-3">
-            <Avatar persona={persona} />
+            <Avatar persona={persona} photoUrl={portraits[persona.id]} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <h3 className="truncate font-display text-lg font-semibold text-stone-50">{persona.name}</h3>
@@ -283,7 +344,7 @@ export default function HistoricalInterview() {
             {messages.map((m) =>
               m.role === 'model' ? (
                 <div key={m.id} className="flex animate-fade-in gap-3">
-                  <Avatar persona={persona} size="sm" />
+                  <Avatar persona={persona} photoUrl={portraits[persona.id]} size="sm" />
                   <div className="max-w-[85%]">
                     <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/80">{persona.name}</p>
                     <div className="whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-amber-900/30 bg-gradient-to-br from-amber-950/40 to-stone-900/60 px-4 py-3 font-serif text-[15px] leading-relaxed text-stone-100">
@@ -305,7 +366,7 @@ export default function HistoricalInterview() {
 
             {replying && (
               <div className="flex items-center gap-3 text-sm text-stone-400">
-                <Avatar persona={persona} size="sm" />
+                <Avatar persona={persona} photoUrl={portraits[persona.id]} size="sm" />
                 <span className="animate-quill">🪶</span>
                 <span className="italic">{persona.name} düşünüyor…</span>
               </div>
@@ -374,10 +435,10 @@ export default function HistoricalInterview() {
                 <button
                   onClick={pressNewspaper}
                   disabled={!canPress}
-                  className="btn bg-[#f4ecd8] font-display font-semibold text-stone-900 shadow-lg hover:bg-[#efe3c6]"
+                  className="btn bg-[#faf7f0] font-display font-semibold text-stone-900 shadow-lg hover:bg-[#efe9dc]"
                 >
                   {pressing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Newspaper className="h-4 w-4" />}
-                  {pressing ? 'Matbaada basılıyor…' : newspaper ? 'Yeniden Bas' : 'Gazete Baskısı Oluştur'}
+                  {pressing ? 'Sayfa hazırlanıyor…' : newspaper ? 'Yeniden Bas' : 'Gazete Baskısı Oluştur'}
                 </button>
               </div>
             </div>

@@ -11,7 +11,11 @@
 2. **Modül 2 — Tarihi Röportaj ve Nostaljik Gazete Çıktısı (`src/components/HistoricalInterview.tsx` & `src/components/NewspaperPreview.tsx`)**
    - **7 hazır tarihi şahsiyet** (Mustafa Kemal Atatürk, Fatih Sultan Mehmet, Mimar Sinan, İbn-i Sina, Marie Curie, Leonardo da Vinci, Nasreddin Hoca) + **Özel Tarihi Kişilik Ekle**.
    - Dönemin diline ve tarihi gerçekliğine sadık canlı röportaj stüdyosu.
-   - Kişiye ve döneme göre otomatik seçilen + doğrudan düzenlenebilir gazete/ek adı, modern ve temiz **Tarih & Kültür Eki** mizanpajı (`#faf7f0`), 12 sütunlu editoryal düzen, portre ve konuk künyesi kutusu, `html2canvas` ile **PNG İndir** ve **Yazdır**.
+   - Kişiye ve döneme göre otomatik seçilen + doğrudan düzenlenebilir gazete/ek adı, modern ve temiz **Tarih & Kültür Eki** mizanpajı (`#faf7f0`), **Wikipedia & Wikimedia Commons** üzerinden otomatik çekilen orijinal kamu malı / özgür lisanslı tarihi portreler (çoklu arşiv fotoğrafı seçici ile), `html2canvas` ile **PNG İndir** ve **Yazdır**.
+
+4. **Üyelik, Google ile Giriş ve Kişisel Arşiv (`src/components/AuthModal.tsx` & `src/components/UserArchiveModal.tsx`)**
+   - **Firebase Authentication** destekli **Google ile Giriş Yap** penceresi + E-posta/Şifre ile Kayıt Ol ve Giriş Yap (Firebase henüz bağlanmadıysa tarayıcı tabanlı şifrelenmiş yerel üyelik yedeğiyle anında çalışır).
+   - Giriş yapan kullanıcılar oluşturdukları hikâyeleri ve gazete eklerini **Kişisel Arşiv**'lerine kaydedip istedikleri zaman geri yükleyebilir.
 
 3. **Sağ Panel — Akıllı AI Asistanı ve Görsel Stüdyosu (`src/components/RightAiAssistant.tsx`)**
    - Sol paneldeki aktif hikâye, röportaj ve gazete içeriğini otomatik okuyan bağlama duyarlı sohbet.

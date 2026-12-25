@@ -2,6 +2,8 @@ import { BookOpen, Newspaper } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import Header from './components/Header';
 import ApiSettingsModal from './components/ApiSettingsModal';
+import AuthModal from './components/AuthModal';
+import UserArchiveModal from './components/UserArchiveModal';
 import Toasts from './components/Toasts';
 import StoryGenerator from './components/StoryGenerator';
 import HistoricalInterview from './components/HistoricalInterview';
@@ -10,7 +12,7 @@ import type { TabId } from './types';
 
 const TABS: { id: TabId; label: string; hint: string; icon: typeof BookOpen }[] = [
   { id: 'story', label: 'Hikâye Oluşturucu', hint: 'Özgün ve edebi hikâyeler', icon: BookOpen },
-  { id: 'interview', label: 'Tarihi Röportaj & Gazete', hint: 'Geçmişle söyleşi, nostaljik baskı', icon: Newspaper },
+  { id: 'interview', label: 'Tarihi Röportaj & Gazete', hint: 'Geçmişle söyleşi, kültür eki baskısı', icon: Newspaper },
 ];
 
 function Shell() {
@@ -70,10 +72,12 @@ function Shell() {
       </main>
 
       <footer className="mx-auto max-w-[1800px] px-6 pb-6 pt-2 text-center text-xs text-stone-600">
-        Zaman Kalemi · Google Gemini ile güçlendirilmiştir · Yapay zekâ çıktıları hata içerebilir.
+        Zaman Kalemi · Google Gemini &amp; Wikimedia açık arşiviyle güçlendirilmiştir · Yapay zekâ çıktıları hata içerebilir.
       </footer>
 
       <ApiSettingsModal />
+      <AuthModal />
+      <UserArchiveModal />
       <Toasts />
     </div>
   );

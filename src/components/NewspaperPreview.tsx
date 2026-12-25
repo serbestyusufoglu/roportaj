@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookmarkPlus,
   Check,
   Download,
-  ImagePlus,
+  ExternalLink,
+  Globe,
   Loader2,
   Palette,
   PencilLine,
@@ -13,9 +15,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { generateImage } from '../services/geminiService';
+import { fetchPersonaWikiImages, type WikiImageItem } from '../services/wikipediaService';
 import type { NewspaperData, Persona } from '../types';
 import { downloadElementAsPng, printElement, slugify } from '../utils/helpers';
-import { toVintageDataUrl } from '../utils/image';
+import { toCleanDataUrl, toVintageDataUrl } from '../utils/image';
 
 interface Props {
   onBack: () => void;
@@ -65,21 +68,35 @@ function splitBalancedColumns(paragraphs: string[]): [string[], string[]] {
 }
 
 export default function NewspaperPreview({ onBack, onRegenerate, regenerating }: Props) {
-  const { newspaper, setNewspaper, newspaperImage, setNewspaperImage, persona, sendToAssistant, notify } = useApp();
+  const {
+    newspaper,
+    setNewspaper,
+    newspaperImage,
+    setNewspaperImage,
+    newspaperImageCredit,
+    setNewspaperImageCredit,
+    saveCurrentNewspaperToArchive,
+    persona,
+    notify,
+  } = useApp();
+
   const [vintageMode, setVintageMode] = useState(false);
   const [processed, setProcessed] = useState<string | null>(null);
   const [imgLoading, setImgLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [wikiImages, setWikiImages] = useState<WikiImageItem[]>([]);
   const areaRef = useRef<HTMLDivElement>(null);
-  const autoRef = useRef<unknown>(null);
+  const loadedPersonaIdRef = useRef<string | null>(null);
 
-  // Nostaljik sepya modu seçildiğinde piksellere uygula (PNG indirmede korunması için)
+  // PNG indirmede CORS sorunu yaşanmaması için harici görselleri data URL'ye hazırla (sepya modunda sepya uygula)
   useEffect(() => {
     let cancelled = false;
     setProcessed(null);
-    if (vintageMode && newspaperImage) {
-      toVintageDataUrl(newspaperImage).then((res) => {
+    if (newspaperImage) {
+      const converter = vintageMode ? toVintageDataUrl : toCleanDataUrl;
+      converter(newspaperImage).then((res) => {
         if (!cancelled) setProcessed(res);
       });
     }
@@ -88,13 +105,14 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     };
   }, [newspaperImage, vintageMode]);
 
-  const generatePortrait = async () => {
+  const generateAiFallbackPortrait = async () => {
     if (!persona) return;
     setImgLoading(true);
     try {
       const prompt = `${persona.portraitPrompt}, warm editorial portrait illustration for a modern history magazine supplement, dignified natural lighting, fine artistic detail, clean subtle background, no text, no letters`;
       const img = await generateImage(prompt, 'portrait');
       setNewspaperImage(img.url);
+      setNewspaperImageCredit('Yapay Zekâ Editoryal İllüstrasyon');
     } catch {
       notify('Portre görseli oluşturulamadı.', 'error');
     } finally {
@@ -102,14 +120,46 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     }
   };
 
-  // İlk baskıda görsel yoksa otomatik portre üret
+  // Wikipedia & Wikimedia Commons orijinal telifsiz portre görsellerini otomatik yükle
   useEffect(() => {
-    if (newspaper && !newspaperImage && autoRef.current !== newspaper) {
-      autoRef.current = newspaper;
-      void generatePortrait();
-    }
+    if (!persona) return;
+    let cancelled = false;
+    const shouldAutoAssign = !newspaperImage || loadedPersonaIdRef.current !== persona.id;
+    loadedPersonaIdRef.current = persona.id;
+
+    setImgLoading(true);
+    fetchPersonaWikiImages(persona)
+      .then(async (items) => {
+        if (cancelled) return;
+        setWikiImages(items);
+        if (items.length > 0) {
+          if (shouldAutoAssign && !newspaperImage) {
+            setNewspaperImage(items[0].url);
+            setNewspaperImageCredit(`${items[0].sourceLabel} · ${items[0].license}`);
+          }
+          setImgLoading(false);
+        } else if (shouldAutoAssign && !newspaperImage) {
+          // Wikipedia'da görseli bulunmayan çok nadir/kurgusal bir isimse AI illüstrasyona düş
+          await generateAiFallbackPortrait();
+        } else {
+          setImgLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setImgLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [newspaper]);
+  }, [persona]);
+
+  const selectWikiImage = (item: WikiImageItem) => {
+    setNewspaperImage(item.url);
+    setNewspaperImageCredit(`${item.sourceLabel} · ${item.license}`);
+    notify('Orijinal arşiv görseli gazeteye yerleştirildi.', 'success');
+  };
 
   const heroParagraphs = useMemo(() => (newspaper?.paragraphs ?? []).slice(0, 3), [newspaper]);
   const restParagraphs = useMemo(() => (newspaper?.paragraphs ?? []).slice(3), [newspaper]);
@@ -145,7 +195,7 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     if (areaRef.current) printElement(areaRef.current, newspaper.newspaperName);
   };
 
-  const displayImage = vintageMode ? (processed ?? newspaperImage) : newspaperImage;
+  const displayImage = processed ?? newspaperImage;
   const tagline = newspaper.tagline || 'Haftalık Tarih, Kültür ve Düşünce Eki';
 
   return (
@@ -159,14 +209,18 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
           {regenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Yeniden Yaz
         </button>
         <button
+          onClick={() => setGalleryOpen((v) => !v)}
+          className={`btn-ghost ${galleryOpen ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : ''}`}
+        >
+          <Globe className="h-4 w-4 text-emerald-400" />
+          <span>Wikipedia Görselleri ({wikiImages.length})</span>
+        </button>
+        <button
           onClick={() => setEditing((v) => !v)}
           className={`btn-ghost ${editing ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : ''}`}
         >
           <PencilLine className="h-4 w-4 text-amber-400" />
-          {editing ? 'Düzenlemeyi Kapat' : 'Gazete Adı & Başlığı Düzenle'}
-        </button>
-        <button onClick={generatePortrait} disabled={imgLoading} className="btn-ghost">
-          {imgLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />} Portreyi Yenile
+          {editing ? 'Düzenlemeyi Kapat' : 'Adı & Başlığı Düzenle'}
         </button>
         <button
           onClick={() => setVintageMode((v) => !v)}
@@ -174,15 +228,18 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
           title="Portre renk tonunu değiştir"
         >
           <Palette className="h-4 w-4 text-amber-400" />
-          {vintageMode ? 'Doğal Renk' : 'Sepya Ton'}
+          {vintageMode ? 'Orijinal Ton' : 'Sepya Ton'}
         </button>
-        <button
-          onClick={() => sendToAssistant(`${persona.name} söyleşisi için editoryal kapak portresi çiz`, 'image')}
-          className="btn-ghost"
-        >
-          <Sparkles className="h-4 w-4 text-amber-400" /> Asistanla Görsel
+        <button onClick={generateAiFallbackPortrait} disabled={imgLoading} className="btn-ghost" title="İsteğe bağlı yapay zekâ illüstrasyonu üret">
+          {imgLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-amber-400" />} AI Çizim
         </button>
         <div className="flex-1" />
+        <button
+          onClick={() => void saveCurrentNewspaperToArchive()}
+          className="btn-ghost text-amber-200 hover:border-amber-500/50"
+        >
+          <BookmarkPlus className="h-4 w-4 text-amber-400" /> Kaydet
+        </button>
         <button onClick={handlePrint} className="btn-ghost">
           <Printer className="h-4 w-4" /> Yazdır
         </button>
@@ -190,6 +247,83 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
           {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} PNG İndir
         </button>
       </div>
+
+      {/* Wikipedia / Wikimedia Commons Orijinal Telifsiz Arşiv Seçici */}
+      {galleryOpen && (
+        <div className="panel animate-fade-in space-y-3 border-emerald-500/30 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+                <Globe className="h-4 w-4" />
+                {persona.name} — Orijinal Wikipedia &amp; Wikimedia Commons Açık Arşiv Görselleri
+              </h3>
+              <p className="text-xs text-stone-400">
+                Tüm görseller kamu malı (Public Domain) veya özgür lisanslı Wikimedia arşivinden doğrudan çekilir. Gazeteye yerleştirmek için bir görsele tıklayın.
+              </p>
+            </div>
+            <button onClick={() => setGalleryOpen(false)} className="btn-ghost px-3 py-1.5 text-xs">
+              Kapat
+            </button>
+          </div>
+
+          {wikiImages.length === 0 ? (
+            <p className="py-4 text-center text-xs text-stone-400">
+              {imgLoading
+                ? 'Wikipedia arşivi taranıyor…'
+                : 'Bu kişi için açık lisanslı Wikipedia görseli bulunamadı. "AI Çizim" butonunu kullanabilirsiniz.'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
+              {wikiImages.map((item) => {
+                const selected = newspaperImage === item.url;
+                return (
+                  <div
+                    key={item.id}
+                    className={`group relative flex flex-col overflow-hidden rounded-xl border bg-stone-950/70 transition ${
+                      selected
+                        ? 'border-emerald-400 ring-2 ring-emerald-400/40'
+                        : 'border-stone-800 hover:border-amber-400/60'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => selectWikiImage(item)}
+                      className="relative aspect-[4/5] w-full overflow-hidden bg-stone-900 text-left"
+                    >
+                      <img
+                        src={item.thumbUrl}
+                        alt={item.title}
+                        crossOrigin="anonymous"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover object-[center_18%] transition duration-200 group-hover:scale-105"
+                      />
+                      {selected && (
+                        <span className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-emerald-500 text-stone-950 shadow">
+                          <Check className="h-3.5 w-3.5" />
+                        </span>
+                      )}
+                    </button>
+                    <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[10px] text-stone-400">
+                      <span className="truncate font-medium text-stone-300" title={`${item.sourceLabel} · ${item.license}`}>
+                        {item.sourceLabel}
+                      </span>
+                      <a
+                        href={item.pageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 text-amber-400 hover:text-amber-300"
+                        title="Orijinal Wikimedia sayfasını aç"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Hızlı düzenleme çekmecesi */}
       {editing && (
@@ -206,7 +340,6 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
             </button>
           </div>
 
-          {/* Tek tıkla önerilen isimler */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-stone-400">Önerilen Adlar:</span>
             {suggestedNames.map((name) => (
@@ -390,7 +523,7 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
 
           {/* Ana Gövde: 12 Sütunlu Editoryal Mizanpaj */}
           <div className="mt-6 grid grid-cols-12 gap-7 border-t border-[#ded7ca] pt-6">
-            {/* Sol 5 Sütun: Portre + Fotoğraf Altı + Konuk Künyesi */}
+            {/* Sol 5 Sütun: Orijinal Arşiv Portresi + Fotoğraf Altı + Konuk Künyesi */}
             <div className="col-span-5 space-y-4">
               <figure>
                 <div className="border border-[#d4cbbd] bg-[#f1ebe0] p-2">
@@ -398,10 +531,11 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
                     <div
                       role="img"
                       aria-label={persona.name}
-                      className="w-full bg-cover bg-center"
+                      className="w-full bg-cover"
                       style={{
                         aspectRatio: '4 / 5',
                         backgroundImage: `url("${displayImage}")`,
+                        backgroundPosition: 'center 18%',
                       }}
                     />
                   ) : (
@@ -412,7 +546,7 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
                       {imgLoading ? (
                         <>
                           <Loader2 className="h-7 w-7 animate-spin" data-html2canvas-ignore="true" />
-                          <span className="font-serif text-xs italic">Portre hazırlanıyor…</span>
+                          <span className="font-serif text-xs italic">Wikipedia arşivinden yükleniyor…</span>
                         </>
                       ) : (
                         <span className="font-display text-5xl font-bold opacity-50">{persona.initials}</span>
@@ -420,8 +554,15 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
                     </div>
                   )}
                 </div>
-                <figcaption className="mt-2 border-b border-[#e4ddd0] pb-2 font-serif text-[12px] italic leading-relaxed text-[#57534e]">
-                  {newspaper.imageCaption}
+                <figcaption className="mt-2 border-b border-[#e4ddd0] pb-2">
+                  <p className="font-serif text-[12px] italic leading-relaxed text-[#44403c]">
+                    {newspaper.imageCaption}
+                  </p>
+                  {newspaperImageCredit && (
+                    <p className="mt-0.5 font-sans text-[10px] tracking-wide text-[#78716c]">
+                      Görsel: {newspaperImageCredit}
+                    </p>
+                  )}
                 </figcaption>
               </figure>
 

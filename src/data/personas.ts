@@ -21,6 +21,9 @@ export const PERSONAS: Persona[] = [
     portraitPrompt:
       'formal portrait of Mustafa Kemal Ataturk in 1920s attire, dignified pose, sharp gaze, kalpak or suit',
     gradient: 'from-red-700 to-rose-950',
+    wikiTitleTr: 'Mustafa_Kemal_Atatürk',
+    wikiTitleEn: 'Mustafa_Kemal_Atatürk',
+    commonsQuery: 'Mustafa Kemal Atatürk portrait',
   },
   {
     id: 'fatih',
@@ -42,6 +45,9 @@ export const PERSONAS: Persona[] = [
     portraitPrompt:
       'portrait of Ottoman Sultan Mehmed II the Conqueror with large white turban and fur-trimmed kaftan, holding a rose, 15th century',
     gradient: 'from-emerald-700 to-emerald-950',
+    wikiTitleTr: 'II._Mehmed',
+    wikiTitleEn: 'Mehmed_the_Conqueror',
+    commonsQuery: 'Mehmed II Bellini portrait',
   },
   {
     id: 'sinan',
@@ -63,6 +69,9 @@ export const PERSONAS: Persona[] = [
     portraitPrompt:
       'portrait of an elderly Ottoman architect Mimar Sinan with white beard and turban, holding a compass and architectural plans, mosque domes behind',
     gradient: 'from-sky-700 to-slate-900',
+    wikiTitleTr: 'Mimar_Sinan',
+    wikiTitleEn: 'Mimar_Sinan',
+    commonsQuery: 'Mimar Sinan portrait',
   },
   {
     id: 'ibnisina',
@@ -84,6 +93,9 @@ export const PERSONAS: Persona[] = [
     portraitPrompt:
       'portrait of Avicenna Ibn Sina, medieval Persian physician and philosopher with turban and beard, surrounded by manuscripts and herbs',
     gradient: 'from-amber-600 to-orange-950',
+    wikiTitleTr: 'İbn_Sina',
+    wikiTitleEn: 'Avicenna',
+    commonsQuery: 'Avicenna Ibn Sina portrait',
   },
   {
     id: 'curie',
@@ -105,6 +117,9 @@ export const PERSONAS: Persona[] = [
     portraitPrompt:
       'portrait of Marie Curie in a dark Victorian dress working in an early 1900s laboratory with glass flasks',
     gradient: 'from-indigo-600 to-indigo-950',
+    wikiTitleTr: 'Marie_Curie',
+    wikiTitleEn: 'Marie_Curie',
+    commonsQuery: 'Marie Curie portrait Nobel',
   },
   {
     id: 'davinci',
@@ -126,6 +141,9 @@ export const PERSONAS: Persona[] = [
     portraitPrompt:
       'portrait of Leonardo da Vinci as an old man with long flowing beard, Renaissance cap, sketches of flying machines around',
     gradient: 'from-yellow-700 to-stone-900',
+    wikiTitleTr: 'Leonardo_da_Vinci',
+    wikiTitleEn: 'Leonardo_da_Vinci',
+    commonsQuery: 'Leonardo da Vinci portrait',
   },
   {
     id: 'nasreddin',
@@ -147,6 +165,9 @@ export const PERSONAS: Persona[] = [
     portraitPrompt:
       'Nasreddin Hodja, a cheerful bearded Anatolian wise man with a huge turban, riding a donkey backwards in a 13th century village',
     gradient: 'from-lime-700 to-green-950',
+    wikiTitleTr: 'Nasreddin_Hoca',
+    wikiTitleEn: 'Nasreddin',
+    commonsQuery: 'Nasreddin Hodja miniature',
   },
 ];
 

@@ -37,6 +37,9 @@ export interface Persona {
   starterQuestions: string[];
   portraitPrompt: string;
   gradient: string;
+  wikiTitleTr?: string;
+  wikiTitleEn?: string;
+  commonsQuery?: string;
   isCustom?: boolean;
 }
 
@@ -89,3 +92,20 @@ export interface Toast {
 }
 
 export type KeyStatus = 'local' | 'env' | 'none';
+
+export interface AppUser {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  provider: 'google' | 'password' | 'local';
+}
+
+export interface SavedNewspaperItem {
+  id: string;
+  persona: Persona;
+  newspaper: NewspaperData;
+  newspaperImage: string | null;
+  interviewMessages: ChatMessage[];
+  createdAt: number;
+}

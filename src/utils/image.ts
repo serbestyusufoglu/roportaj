@@ -1,13 +1,43 @@
-/** Görseli CORS uyumlu şekilde yükler. */
+/** Görseli CORS uyumlu şekilde yükler (önbellek çakışmasında CORS parametresiyle yeniden dener). */
 export function loadImage(src: string, crossOrigin = true): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    if (crossOrigin && !src.startsWith('data:')) img.crossOrigin = 'anonymous';
-    img.referrerPolicy = 'no-referrer';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Görsel yüklenemedi'));
-    img.src = src;
+  const attempt = (url: string, useCors: boolean) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      if (useCors && !url.startsWith('data:')) img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Görsel yüklenemedi'));
+      img.src = url;
+    });
+
+  return attempt(src, crossOrigin).catch(() => {
+    if (crossOrigin && !src.startsWith('data:')) {
+      const sep = src.includes('?') ? '&' : '?';
+      return attempt(`${src}${sep}_cors=1`, true);
+    }
+    throw new Error('Görsel yüklenemedi');
   });
+}
+
+/** Harici görseli html2canvas PNG indirmesinde sorunsuz çıkması için yerel data URL'ye çevirir. */
+export async function toCleanDataUrl(src: string): Promise<string | null> {
+  if (src.startsWith('data:')) return src;
+  try {
+    const img = await loadImage(src, true);
+    const maxW = 1000;
+    const scale = Math.min(1, maxW / img.naturalWidth);
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', 0.92);
+  } catch {
+    return null;
+  }
 }
 
 /**

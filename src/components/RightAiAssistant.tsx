@@ -68,6 +68,7 @@ export default function RightAiAssistant() {
     setInterviewView,
     newspaper,
     setNewspaperImage,
+    setNewspaperImageCredit,
     assistantRequest,
     clearAssistantRequest,
     notify,
@@ -314,6 +315,7 @@ export default function RightAiAssistant() {
 
   const applyToNewspaper = (url: string) => {
     setNewspaperImage(url);
+    setNewspaperImageCredit('Zaman Kalemi AI Görsel Stüdyosu');
     setActiveTab('interview');
     if (newspaper) {
       setInterviewView('newspaper');
