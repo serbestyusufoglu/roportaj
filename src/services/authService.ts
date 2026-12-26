@@ -675,7 +675,7 @@ export function friendlyAuthError(error: unknown): string {
     return `Bu alan adı (${host}) henüz yetkilendirilmemiş. Firebase Authorized domains listesine "${host}" adresini ekleyin.`;
   }
   if (msg.includes('auth/operation-not-allowed')) {
-    return 'Seçtiğiniz giriş yöntemi (Apple / Google / E-posta) henüz Firebase Authentication → Sign-in method bölümünde etkinleştirilmemiş.';
+    return 'Seçtiğiniz giriş yöntemi (Google / E-posta) henüz etkinleştirilmemiş.';
   }
   if (msg.includes('auth/popup-closed-by-user') || msg.includes('auth/cancelled-popup-request')) {
     return 'Giriş penceresi işlem tamamlanmadan kapatıldı.';

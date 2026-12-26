@@ -13,8 +13,8 @@
    - Dönemin diline ve tarihi gerçekliğine sadık canlı röportaj stüdyosu.
    - Kişiye ve döneme göre otomatik seçilen + doğrudan düzenlenebilir gazete/ek adı, modern ve temiz **Tarih & Kültür Eki** mizanpajı (`#faf7f0`), **Wikipedia & Wikimedia Commons** üzerinden otomatik çekilen orijinal kamu malı / özgür lisanslı tarihi portreler (çoklu arşiv fotoğrafı seçici ile), `html2canvas` ile **PNG İndir** ve **Yazdır**.
 
-4. **Üyelik, Google & Apple ile Giriş, Kişisel Arşiv ve Admin Paneli (`src/components/AuthModal.tsx`, `src/components/UserArchiveModal.tsx`, `src/components/AdminPanelModal.tsx`)**
-   - **Firebase Authentication** destekli **Google ile Giriş**, **Apple ile Giriş** ve **E-posta/Şifre** üyeliği.
+4. **Üyelik, Google ile Giriş, Kişisel Arşiv ve Admin Paneli (`src/components/AuthModal.tsx`, `src/components/UserArchiveModal.tsx`, `src/components/AdminPanelModal.tsx`)**
+   - **Firebase Authentication** destekli **Google ile Giriş** ve **E-posta/Şifre** üyeliği.
    - Misafirler hikâye oluşturabilir ve hazır tarihi şahsiyetlerle söyleşi yapabilir; özel konuk ekleme, gazete baskısı alma ve eserleri yazdırma/dışa aktarma işlemleri giriş yapan üyelere özeldir.
    - Henüz hayatta olan çağdaş konuklarla yapılan söyleşilerde "zaman yolculuğu" ifadeleri kullanılmaz, güncel söyleşi dili korunur.
    - **Yönetim Paneli (Admin):** Kurucu yönetici (`serbestyusufoglu@gmail.com`) ve yetkilendirdiği yöneticiler kayıtlı üyeleri görüntüleyebilir, yönetici yetkisi verebilir, hesapları askıya alabilir/aktifleştirebilir, silebilir ve CSV olarak indirebilir.
