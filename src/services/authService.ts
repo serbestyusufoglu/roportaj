@@ -380,6 +380,9 @@ export function friendlyAuthError(error: unknown): string {
   const raw = error instanceof Error ? `${error.name} ${error.message} ${(error as { code?: string }).code ?? ''}` : String(error ?? '');
   const msg = raw.toLowerCase();
 
+  if (msg.includes('auth/configuration-not-found') || msg.includes('configuration_not_found')) {
+    return 'Firebase projenizde Authentication henüz başlatılmamış. Firebase Console → Build → Authentication sayfasında "Get started" butonuna basıp "Google" ve "Email/Password" girişlerini etkinleştirin.';
+  }
   if (msg.includes('auth/unauthorized-domain')) {
     const host = typeof window !== 'undefined' ? window.location.hostname : 'alan-adiniz.vercel.app';
     return `Bu alan adı (${host}) Firebase projenizde henüz yetkilendirilmemiş. Firebase Console → Authentication → Settings → Authorized domains listesine "${host}" adresini ekleyin.`;
@@ -415,5 +418,6 @@ export function friendlyAuthError(error: unknown): string {
   if (msg.includes('auth/invalid-api-key') || msg.includes('api-key-not-valid')) {
     return 'Girilen Firebase API anahtarı geçersiz. Lütfen Firebase Web yapılandırmasını kontrol edin.';
   }
-  return 'Kimlik doğrulama sırasında bir sorun oluştu. Lütfen tekrar deneyin.';
+  const code = (error as { code?: string })?.code;
+  return `Kimlik doğrulama sırasında bir sorun oluştu${code ? ` (${code})` : ''}. Lütfen tekrar deneyin.`;
 }
