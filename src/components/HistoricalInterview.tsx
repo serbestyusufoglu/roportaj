@@ -310,8 +310,8 @@ export default function HistoricalInterview() {
                     <UserPlus className="h-5 w-5 text-amber-400" />
                   </div>
                   <div>
-                    <h3 className="font-display text-base font-semibold text-stone-50">Özel Tarihi Kişilik Ekle</h3>
-                    <p className="text-xs text-stone-500">Wikipedia görseli otomatik bulunur</p>
+                    <h3 className="font-display text-base font-semibold text-stone-50">Özel Kişilik / Konuk Ekle</h3>
+                    <p className="text-xs text-stone-500">Tarihi veya yaşayan isim · Wikipedia görselli</p>
                   </div>
                 </div>
                 <input
@@ -319,14 +319,14 @@ export default function HistoricalInterview() {
                   value={customName}
                   onChange={(e) => setCustomName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-                  placeholder="Örn: Piri Reis, Sabiha Gökçen, Yunus Emre"
+                  placeholder="Örn: Aziz Sancar, Piri Reis, İlber Ortaylı"
                 />
                 <input
                   className="field mb-3"
                   value={customInfo}
                   onChange={(e) => setCustomInfo(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-                  placeholder="Kısa bilgi (isteğe bağlı): Osmanlı denizcisi, 16. yy"
+                  placeholder="Kısa bilgi (isteğe bağlı): Nobel ödüllü bilim insanı"
                 />
                 <button onClick={addCustom} disabled={customName.trim().length < 2} className="btn-primary w-full">
                   <Mic className="h-4 w-4" /> Röportaja Başla
@@ -341,7 +341,7 @@ export default function HistoricalInterview() {
                         <Lock className="h-5 w-5 text-amber-400" />
                       </div>
                       <div>
-                        <h3 className="font-display text-base font-semibold text-stone-50">Özel Tarihi Kişilik Ekle</h3>
+                        <h3 className="font-display text-base font-semibold text-stone-50">Özel Kişilik / Konuk Ekle</h3>
                         <span className="inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
                           Üyelere Özel
                         </span>

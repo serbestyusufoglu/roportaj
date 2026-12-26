@@ -1,0 +1,225 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Zaman Kalemi (Firebase Project: deneme-a3b43)
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - uid: string (required, 1..128 chars, immutable, must equal {userId})
+//   - email: string (required, 0..254 chars, valid email format when non-empty)
+//   - displayName: string (required, 0..150 chars)
+//   - photoURL: string | null (optional, 0..2048 chars, http/https URL when non-empty)
+//   - provider: string (required, enum: 'google' | 'apple' | 'password' | 'local')
+//   - role: string (required, enum: 'admin' | 'member', admin-controlled)
+//   - status: string (required, enum: 'active' | 'blocked', admin-controlled)
+//   - createdAt: number (required, epoch ms >= 0, immutable for non-admins)
+//   - lastLoginAt: number (required, epoch ms >= 0)
+//   - notes: string | null (optional, 0..2000 chars, admin-controlled)
+//
+// All other collections and subcollections are denied by default.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        (
+          request.auth.token.email == 'serbestyusufoglu@gmail.com' ||
+          request.auth.token.email.lower() == 'serbestyusufoglu@gmail.com'
+        );
+    }
+
+    function hasActiveAdminProfile(uid) {
+      let adminDoc = /databases/$(database)/documents/users/$(uid);
+      return exists(adminDoc) &&
+        'role' in get(adminDoc).data &&
+        get(adminDoc).data.role == 'admin' &&
+        'status' in get(adminDoc).data &&
+        get(adminDoc).data.status != 'blocked';
+    }
+
+    function isDatabaseAdmin() {
+      return isAuthenticated() && hasActiveAdminProfile(request.auth.uid);
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || isDatabaseAdmin();
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function uidNotModified() {
+      return 'uid' in request.resource.data &&
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function matchesAuthEmail(email) {
+      return email == '' ||
+        !('email' in request.auth.token) ||
+        !(request.auth.token.email is string) ||
+        email == request.auth.token.email ||
+        email.lower() == request.auth.token.email.lower();
+    }
+
+    function isValidEpochMs(ts) {
+      return ts is number && ts >= 0 && ts <= 9999999999999;
+    }
+
+    function isValidOptionalPhotoUrl(data) {
+      return !('photoURL' in data) ||
+        data.photoURL == null ||
+        (
+          data.photoURL is string &&
+          data.photoURL.size() <= 2048 &&
+          (data.photoURL.size() == 0 || isValidUrl(data.photoURL))
+        );
+    }
+
+    function isValidOptionalNotes(data) {
+      return !('notes' in data) ||
+        data.notes == null ||
+        (data.notes is string && data.notes.size() <= 2000);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data, userId) {
+      let requiredFields = [
+        'uid',
+        'email',
+        'displayName',
+        'provider',
+        'role',
+        'status',
+        'createdAt',
+        'lastLoginAt'
+      ];
+      let allowedFields = [
+        'uid',
+        'email',
+        'displayName',
+        'photoURL',
+        'provider',
+        'role',
+        'status',
+        'createdAt',
+        'lastLoginAt',
+        'notes'
+      ];
+
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid == userId &&
+        data.email is string &&
+        data.email.size() <= 254 &&
+        (data.email.size() == 0 || isValidEmail(data.email)) &&
+        data.displayName is string &&
+        data.displayName.size() >= 0 &&
+        data.displayName.size() <= 150 &&
+        isValidOptionalPhotoUrl(data) &&
+        data.provider is string &&
+        data.provider in ['google', 'apple', 'password', 'local'] &&
+        data.role is string &&
+        data.role in ['admin', 'member'] &&
+        data.status is string &&
+        data.status in ['active', 'blocked'] &&
+        isValidEpochMs(data.createdAt) &&
+        isValidEpochMs(data.lastLoginAt) &&
+        isValidOptionalNotes(data);
+    }
+
+    // ===============================================================
+    // Collection Rules: /users/{userId}
+    // ===============================================================
+
+    match /users/{userId} {
+      // Users can read their own profile document; admins can read any user profile.
+      allow get: if isOwner(userId) || isAdmin();
+
+      // Only admins can list or query the users collection (protects user PII).
+      allow list: if isAdmin();
+
+      // Admins can create valid user profiles; authenticated users can self-register
+      // their own active member profile (only primary super admin may self-assign 'admin').
+      allow create: if isValidUserProfile(request.resource.data, userId) && (
+        isAdmin() ||
+        (
+          isOwner(userId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.status == 'active' &&
+          (request.resource.data.role == 'member' || isSuperAdmin()) &&
+          matchesAuthEmail(request.resource.data.email) &&
+          (!('notes' in request.resource.data) || request.resource.data.notes == null || request.resource.data.notes == '')
+        )
+      );
+
+      // Admins can update user profiles (uid remains immutable); non-blocked users can
+      // update their own non-privileged profile fields without altering role, status, uid, createdAt, or notes.
+      allow update: if isValidUserProfile(request.resource.data, userId) &&
+        uidNotModified() && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            resource.data.status != 'blocked' &&
+            areImmutableFieldsUnchanged(['role', 'status', 'uid', 'createdAt', 'notes']) &&
+            (request.resource.data.email == resource.data.email || matchesAuthEmail(request.resource.data.email))
+          )
+        );
+
+      // Only admins can delete user documents.
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Default Deny Catch-All
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

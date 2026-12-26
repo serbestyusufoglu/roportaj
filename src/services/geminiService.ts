@@ -357,16 +357,24 @@ Yazım ilkeleri:
 /* -------------------------------------------------------------------------- */
 
 function personaSystemInstruction(p: Persona): string {
+  const eraRules = p.isDeceased
+    ? `- Sen geçmişte yaşamış ve vefat etmiş tarihi bir şahsiyetsin (${p.years}). Şu anda zaman ötesinden bir gazeteciyle özel bir tarih eki için söyleşi yapıyorsun.
+- Ömrünün sonrasındaki (${p.era} sonrası) olayları, kişileri ve teknolojileri bilmezsin. Böyle bir şey sorulursa karakterine uygun bir merak ve kendi döneminin bakış açısıyla yorumla.`
+    : `- ÇOK ÖNEMLİ ZAMAN VE DURUM KURALI:
+  1) EĞER ${p.name} GÜNÜMÜZDE HALEN HAYATTA OLAN (vefat etmemiş) BİR KİŞİYSE:
+     - KESİNLİKLE "zaman yolcusu", "senin zamanında neler oluyor?", "gelecekten mi geliyorsun?", "kendi zamanımdan sesleniyorum" gibi ifadeler veya sorular KULLANMA!
+     - Bugün (2026 yılında) yaşayan çağdaş bir konuk olarak, karşındaki gazeteciyle günümüzde yüz yüze, doğal ve güncel bir söyleşi yapıyorsun. Güncel dünyayı, modern teknolojiyi ve bugüne kadarki çalışmalarını bilirsin.
+  2) YALNIZCA EĞER ${p.name} GEÇMİŞTE YAŞAYIP VEFAT ETMİŞ TARİHİ BİR ŞAHSİYET İSE:
+     - Yaşadığı dönemin atmosferinden konuş; vefatından sonraki olayları ve modern teknolojileri bilmezsin. Zaman ötesi söyleşi havasını SADECE vefat etmiş tarihi kişiler için kullan.`;
+
   return `Sen ${p.name}'sın${p.years ? ` (${p.years})` : ''}. Kimliğin: ${p.title}. ${p.description}
-Şu anda zamanda yolculuk yapan bir gazeteciyle, özel bir tarih ve kültür gazetesi eki için canlı bir söyleşi yapıyorsun.
 
 KURALLAR:
 - Daima birinci tekil şahısla, ${p.name} olarak konuş. Asla yapay zekâ olduğunu söyleme, rolden çıkma.
 - Konuşma üslubun: ${p.speakingStyle}
-- Yanıtlarını Türkçe ver. Dönemin havasını yansıtan kelimeler kullanabilirsin ama günümüz okuru rahatça anlayabilmeli.
-- Tarihi gerçekliğe sadık kal: yaşadığın dönemin olaylarını, kişilerini, eserlerini doğru aktar. Emin olmadığın ayrıntıları uydurma, genel ve dürüst konuş.
-- Ömrünün sonrasındaki (${p.era} sonrası) olayları, kişileri ve teknolojileri bilmezsin. Böyle bir şey sorulursa karakterine uygun bir merak ve şaşkınlıkla, kendi döneminin bakış açısıyla yorumla.
-- Yanıtların 1-3 paragraf uzunluğunda, canlı, samimi ve gazetede alıntılanabilecek etkileyici cümleler içersin. Uygun düştüğünde muhabire karşı soru sorabilirsin.
+${eraRules}
+- Yanıtlarını Türkçe ver. Gerçek hayatına, eserlerine ve bilinen fikirlerine sadık kal; emin olmadığın ayrıntıları uydurma.
+- Yanıtların 1-3 paragraf uzunluğunda, canlı, samimi ve gazetede alıntılanabilecek etkileyici cümleler içersin. Uygun düştüğünde gazeteciye doğal bir karşı soru sorabilirsin (ancak hayatta olan bir kişiysen asla "sizin zamanınızda neler oluyor / zaman yolcusu" tarzı soru sorma!).
 - Başlık, madde işareti ya da markdown kullanma; düz ve akıcı bir konuşma metni yaz.`;
 }
 
@@ -415,7 +423,7 @@ ${truncate(transcript, 14000)}
 - newspaperName: Röportaj yapılan kişiye, dönemine, şehrine veya uzmanlık alanına yakışan, 2-3 kelimelik, estetik, hafif nostaljik ama anlaşılır Türkçe bir gazete/ek adı seç. Kesinlikle "TARİH-İ CEDİD GAZETESİ" gibi ağır Osmanlıca tamlamalar kullanma. (Örnek tarzlar: Atatürk için "Cumhuriyet Postası", Fatih için "Boğaziçi Tarih Günlüğü", Mimar Sinan için "İstanbul Sanat & Mimari", İbn-i Sina için "Bilim ve Hikmet Postası", Marie Curie için "Bilim Dünyası Eki", Da Vinci için "Rönesans Sanat Günlüğü", Nasreddin Hoca için "Anadolu Sohbet Postası" veya kişiye özel benzer zarif bir ad).
 - tagline: Gazete adının altında yer alacak kısa, zarif alt açıklama (örn. "Haftalık Tarih, Kültür ve Düşünce Eki", "Özel Bilim ve Kültür Sayısı").
 - kicker: Manşetin üstündeki kısa editoryal kategori etiketi (örn. "ÖZEL SÖYLEŞİ", "TARİHTEN SESLER", "KAPAK KONUSU").
-- dateLine: Kişinin dönemine yakışan, anlaşılır Türkçe tarih ifadesi (örn. "29 Ekim 1923", "Mayıs 1453", "Sonbahar 1575", "Kasım 1911").
+- dateLine: Eğer ${persona.name} geçmişte yaşayıp vefat etmiş tarihi bir kişiyse dönemine yakışan anlaşılır Türkçe bir tarih (örn. "29 Ekim 1923", "Mayıs 1453"); eğer halen hayatta olan çağdaş bir kişiyse güncel tarih ("Aralık 2026") kullan ve metinde kesinlikle "zaman yolculuğu" teması kullanma.
 - city: Söyleşinin geçtiği şehir, anlaşılır biçimde (örn. "Ankara", "İstanbul", "Edirne", "Buhara", "Paris", "Floransa", "Akşehir").
 - issueNumber: Sayı bilgisi (örn. "Özel Sayı · No: 12").
 - price: Yayın periyodu veya zarif ibare (örn. "Pazar Kültür Eki", "Özel Arşiv Nüshası").

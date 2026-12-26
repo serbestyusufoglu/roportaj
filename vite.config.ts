@@ -16,7 +16,7 @@ export default defineConfig({
         manualChunks: {
           react: ['react', 'react-dom'],
           genai: ['@google/genai'],
-          firebase: ['firebase/app', 'firebase/auth'],
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
         },
       },
     },

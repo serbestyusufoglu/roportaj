@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import Header from './components/Header';
 import AuthModal from './components/AuthModal';
 import UserArchiveModal from './components/UserArchiveModal';
+import AdminPanelModal from './components/AdminPanelModal';
 import Toasts from './components/Toasts';
 import StoryGenerator from './components/StoryGenerator';
 import HistoricalInterview from './components/HistoricalInterview';
@@ -76,6 +77,7 @@ function Shell() {
 
       <AuthModal />
       <UserArchiveModal />
+      <AdminPanelModal />
       <Toasts />
     </div>
   );

@@ -24,7 +24,9 @@ export default function UserArchiveModal() {
   const providerLabel =
     user.provider === 'google'
       ? 'Google Hesabı'
-      : 'E-posta Hesabı';
+      : user.provider === 'apple'
+        ? 'Apple Hesabı'
+        : 'E-posta Hesabı';
 
   const formatDate = (ts: number) =>
     new Date(ts).toLocaleDateString('tr-TR', {

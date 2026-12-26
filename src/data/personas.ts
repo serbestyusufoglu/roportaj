@@ -24,6 +24,7 @@ export const PERSONAS: Persona[] = [
     wikiTitleTr: 'Mustafa_Kemal_Atatürk',
     wikiTitleEn: 'Mustafa_Kemal_Atatürk',
     commonsQuery: 'Mustafa Kemal Atatürk portrait',
+    isDeceased: true,
   },
   {
     id: 'fatih',
@@ -48,6 +49,7 @@ export const PERSONAS: Persona[] = [
     wikiTitleTr: 'II._Mehmed',
     wikiTitleEn: 'Mehmed_the_Conqueror',
     commonsQuery: 'Mehmed II Bellini portrait',
+    isDeceased: true,
   },
   {
     id: 'sinan',
@@ -72,6 +74,7 @@ export const PERSONAS: Persona[] = [
     wikiTitleTr: 'Mimar_Sinan',
     wikiTitleEn: 'Mimar_Sinan',
     commonsQuery: 'Mimar Sinan portrait',
+    isDeceased: true,
   },
   {
     id: 'ibnisina',
@@ -96,6 +99,7 @@ export const PERSONAS: Persona[] = [
     wikiTitleTr: 'İbn_Sina',
     wikiTitleEn: 'Avicenna',
     commonsQuery: 'Avicenna Ibn Sina portrait',
+    isDeceased: true,
   },
   {
     id: 'curie',
@@ -120,6 +124,7 @@ export const PERSONAS: Persona[] = [
     wikiTitleTr: 'Marie_Curie',
     wikiTitleEn: 'Marie_Curie',
     commonsQuery: 'Marie Curie portrait Nobel',
+    isDeceased: true,
   },
   {
     id: 'davinci',
@@ -144,6 +149,7 @@ export const PERSONAS: Persona[] = [
     wikiTitleTr: 'Leonardo_da_Vinci',
     wikiTitleEn: 'Leonardo_da_Vinci',
     commonsQuery: 'Leonardo da Vinci portrait',
+    isDeceased: true,
   },
   {
     id: 'nasreddin',
@@ -168,6 +174,7 @@ export const PERSONAS: Persona[] = [
     wikiTitleTr: 'Nasreddin_Hoca',
     wikiTitleEn: 'Nasreddin',
     commonsQuery: 'Nasreddin Hodja miniature',
+    isDeceased: true,
   },
 ];
 
@@ -184,21 +191,21 @@ export function createCustomPersona(name: string, info: string): Persona {
   return {
     id: `custom-${Date.now()}`,
     name: cleanName,
-    title: cleanInfo || 'Özel Tarihi Kişilik',
-    years: cleanInfo ? '' : 'Tarihi şahsiyet',
-    era: 'yaşadığı dönemin sonu',
+    title: cleanInfo || 'Özel Söyleşi Konuğu',
+    years: '',
+    era: '',
     initials: makeInitials(cleanName),
-    description: cleanInfo || `${cleanName} ile tarihin derinliklerinden bir söyleşi.`,
+    description: cleanInfo || `${cleanName} ile özel söyleşi.`,
     speakingStyle:
-      'Bu kişinin bilinen tarihi kişiliğine, yaşadığı döneme, kültürüne ve mesleğine uygun, karakteristik bir üslup kullan.' +
+      'Bu kişinin bilinen gerçek kişiliğine, uzmanlık alanına, kültürüne ve konuşma tarzına uygun karakteristik bir üslup kullan.' +
       (cleanInfo ? ` Kullanıcının verdiği ek bilgi: ${cleanInfo}` : ''),
-    greeting: `Merhaba! Ben ${cleanName}. Kendi zamanımdan size seslenmek ne tuhaf bir duygu… Buyurun, sorularınızı bekliyorum.`,
+    greeting: `Merhaba, hoş geldiniz. Ben ${cleanName}. Söyleşimiz için hazırım; buyurun, sorularınızı memnuniyetle dinliyorum.`,
     starterQuestions: [
-      'Kendinizi kısaca tanıtır mısınız?',
-      'Hayatınızın dönüm noktası neydi?',
-      'Gelecek nesillere ne söylemek istersiniz?',
+      'Kendinizi ve çalışmalarınızı kısaca anlatır mısınız?',
+      'Hayatınızın en önemli dönüm noktası neydi?',
+      'Gençlere en önemli tavsiyeniz ne olur?',
     ],
-    portraitPrompt: `historical portrait of ${cleanName}${cleanInfo ? `, ${cleanInfo}` : ''}, period accurate clothing`,
+    portraitPrompt: `editorial portrait of ${cleanName}${cleanInfo ? `, ${cleanInfo}` : ''}, dignified realistic portrait`,
     gradient: 'from-fuchsia-700 to-purple-950',
     isCustom: true,
   };

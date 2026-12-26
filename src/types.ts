@@ -40,6 +40,7 @@ export interface Persona {
   wikiTitleTr?: string;
   wikiTitleEn?: string;
   commonsQuery?: string;
+  isDeceased?: boolean;
   isCustom?: boolean;
 }
 
@@ -93,12 +94,21 @@ export interface Toast {
 
 export type KeyStatus = 'local' | 'env' | 'none';
 
+export type UserRole = 'admin' | 'member';
+export type UserStatus = 'active' | 'blocked';
+export type AuthProviderType = 'google' | 'apple' | 'password' | 'local';
+
 export interface AppUser {
   uid: string;
   email: string;
   displayName: string;
   photoURL?: string;
-  provider: 'google' | 'password' | 'local';
+  provider: AuthProviderType;
+  role: UserRole;
+  status: UserStatus;
+  createdAt?: number;
+  lastLoginAt?: number;
+  notes?: string;
 }
 
 export interface SavedNewspaperItem {

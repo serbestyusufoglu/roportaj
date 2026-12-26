@@ -53,6 +53,9 @@ interface AppContextValue {
   archiveOpen: boolean;
   openArchive: () => void;
   closeArchive: () => void;
+  adminOpen: boolean;
+  openAdmin: () => void;
+  closeAdmin: () => void;
   savedStories: Story[];
   savedNewspapers: SavedNewspaperItem[];
   saveCurrentStoryToArchive: () => Promise<void>;
@@ -112,6 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [authOpen, setAuthOpen] = useState(false);
   const [authTab, setAuthTab] = useState<AuthTab>('login');
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [savedStories, setSavedStories] = useState<Story[]>([]);
   const [savedNewspapers, setSavedNewspapers] = useState<SavedNewspaperItem[]>([]);
 
@@ -168,10 +172,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const openArchive = useCallback(() => setArchiveOpen(true), []);
   const closeArchive = useCallback(() => setArchiveOpen(false), []);
+  const openAdmin = useCallback(() => setAdminOpen(true), []);
+  const closeAdmin = useCallback(() => setAdminOpen(false), []);
 
   const logout = useCallback(async () => {
     await logoutUser();
     setArchiveOpen(false);
+    setAdminOpen(false);
     notify('Oturumunuz kapatıldı.', 'info');
   }, [notify]);
 
@@ -275,6 +282,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       archiveOpen,
       openArchive,
       closeArchive,
+      adminOpen,
+      openAdmin,
+      closeAdmin,
       savedStories,
       savedNewspapers,
       saveCurrentStoryToArchive,
@@ -324,6 +334,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       archiveOpen,
       openArchive,
       closeArchive,
+      adminOpen,
+      openAdmin,
+      closeAdmin,
       savedStories,
       savedNewspapers,
       saveCurrentStoryToArchive,

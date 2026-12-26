@@ -13,9 +13,11 @@
    - Dönemin diline ve tarihi gerçekliğine sadık canlı röportaj stüdyosu.
    - Kişiye ve döneme göre otomatik seçilen + doğrudan düzenlenebilir gazete/ek adı, modern ve temiz **Tarih & Kültür Eki** mizanpajı (`#faf7f0`), **Wikipedia & Wikimedia Commons** üzerinden otomatik çekilen orijinal kamu malı / özgür lisanslı tarihi portreler (çoklu arşiv fotoğrafı seçici ile), `html2canvas` ile **PNG İndir** ve **Yazdır**.
 
-4. **Üyelik, Google ile Giriş ve Kişisel Arşiv (`src/components/AuthModal.tsx` & `src/components/UserArchiveModal.tsx`)**
-   - **Firebase Authentication** destekli **Google ile Giriş Yap** penceresi + E-posta/Şifre ile Kayıt Ol ve Giriş Yap (Firebase henüz bağlanmadıysa tarayıcı tabanlı şifrelenmiş yerel üyelik yedeğiyle anında çalışır).
-   - Giriş yapan kullanıcılar oluşturdukları hikâyeleri ve gazete eklerini **Kişisel Arşiv**'lerine kaydedip istedikleri zaman geri yükleyebilir.
+4. **Üyelik, Google & Apple ile Giriş, Kişisel Arşiv ve Admin Paneli (`src/components/AuthModal.tsx`, `src/components/UserArchiveModal.tsx`, `src/components/AdminPanelModal.tsx`)**
+   - **Firebase Authentication** destekli **Google ile Giriş**, **Apple ile Giriş** ve **E-posta/Şifre** üyeliği.
+   - Misafirler hikâye oluşturabilir ve hazır tarihi şahsiyetlerle söyleşi yapabilir; özel konuk ekleme, gazete baskısı alma ve eserleri yazdırma/dışa aktarma işlemleri giriş yapan üyelere özeldir.
+   - Henüz hayatta olan çağdaş konuklarla yapılan söyleşilerde "zaman yolculuğu" ifadeleri kullanılmaz, güncel söyleşi dili korunur.
+   - **Yönetim Paneli (Admin):** Kurucu yönetici (`serbestyusufoglu@gmail.com`) ve yetkilendirdiği yöneticiler kayıtlı üyeleri görüntüleyebilir, yönetici yetkisi verebilir, hesapları askıya alabilir/aktifleştirebilir, silebilir ve CSV olarak indirebilir.
 
 3. **Sağ Panel — Akıllı AI Asistanı ve Görsel Stüdyosu (`src/components/RightAiAssistant.tsx`)**
    - Sol paneldeki aktif hikâye, röportaj ve gazete içeriğini otomatik okuyan bağlama duyarlı sohbet.

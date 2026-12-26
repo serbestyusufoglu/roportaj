@@ -1,6 +1,7 @@
 import { deleteApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  OAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
@@ -12,8 +13,21 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
-import type { AppUser } from '../types';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getFirestore,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+  type Firestore,
+} from 'firebase/firestore';
+import type { AppUser, AuthProviderType, UserRole, UserStatus } from '../types';
 import { uid } from '../utils/helpers';
+
+export const SUPER_ADMIN_EMAIL = 'serbestyusufoglu@gmail.com';
 
 export interface FirebaseWebConfig {
   apiKey: string;
@@ -27,6 +41,7 @@ export interface FirebaseWebConfig {
 const FB_CONFIG_KEY = 'zaman-kalemi:firebase-config';
 const LOCAL_USERS_KEY = 'zaman-kalemi:local-users';
 const LOCAL_SESSION_KEY = 'zaman-kalemi:local-session';
+const REGISTRY_CACHE_KEY = 'zaman-kalemi:user-registry';
 
 interface LocalAccount {
   uid: string;
@@ -40,6 +55,7 @@ const listeners = new Set<AuthListener>();
 
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
+let cachedDb: Firestore | null = null;
 let cachedConfigHash = '';
 let firebaseUnsubscribe: (() => void) | null = null;
 
@@ -83,52 +99,6 @@ export function isFirebaseConfigured(): boolean {
   return getActiveFirebaseConfig() !== null;
 }
 
-/**
- * Firebase Console'dan kopyalanan `const firebaseConfig = { ... }` JavaScript kodunu
- * veya doğrudan JSON metnini otomatik ayrıştırır.
- */
-export function parseFirebaseConfigSnippet(snippet: string): FirebaseWebConfig | null {
-  const text = snippet.trim();
-  if (!text) return null;
-
-  try {
-    const json = JSON.parse(text) as Partial<FirebaseWebConfig>;
-    if (json.apiKey && json.authDomain && json.projectId && json.appId) {
-      return {
-        apiKey: json.apiKey.trim(),
-        authDomain: json.authDomain.trim(),
-        projectId: json.projectId.trim(),
-        storageBucket: json.storageBucket?.trim(),
-        messagingSenderId: json.messagingSenderId?.trim(),
-        appId: json.appId.trim(),
-      };
-    }
-  } catch {
-    /* JS snippet olarak ayrıştırmaya devam et */
-  }
-
-  const pick = (key: string): string | undefined => {
-    const re = new RegExp(`${key}\\s*:\\s*["'\`]([^"'\`]+)["'\`]`);
-    return text.match(re)?.[1]?.trim();
-  };
-
-  const apiKey = pick('apiKey');
-  const authDomain = pick('authDomain');
-  const projectId = pick('projectId');
-  const appId = pick('appId');
-
-  if (!apiKey || !authDomain || !projectId || !appId) return null;
-
-  return {
-    apiKey,
-    authDomain,
-    projectId,
-    storageBucket: pick('storageBucket'),
-    messagingSenderId: pick('messagingSenderId'),
-    appId,
-  };
-}
-
 export async function saveFirebaseConfig(config: FirebaseWebConfig): Promise<void> {
   localStorage.setItem(FB_CONFIG_KEY, JSON.stringify(config));
   await resetFirebaseInstance();
@@ -147,6 +117,7 @@ async function resetFirebaseInstance(): Promise<void> {
     firebaseUnsubscribe = null;
   }
   cachedAuth = null;
+  cachedDb = null;
   cachedConfigHash = '';
   if (cachedApp) {
     try {
@@ -158,30 +129,148 @@ async function resetFirebaseInstance(): Promise<void> {
   }
 }
 
-function ensureFirebaseAuth(): Auth | null {
+function ensureFirebase(): { auth: Auth; db: Firestore } | null {
   const cfg = getActiveFirebaseConfig();
   if (!cfg) return null;
   const hash = `${cfg.projectId}:${cfg.apiKey}:${cfg.appId}`;
-  if (cachedAuth && cachedConfigHash === hash) return cachedAuth;
+  if (cachedAuth && cachedDb && cachedConfigHash === hash) {
+    return { auth: cachedAuth, db: cachedDb };
+  }
 
   const existing = getApps().find((a) => a.name === 'zaman-kalemi-auth');
   cachedApp = existing ?? initializeApp(cfg, 'zaman-kalemi-auth');
   cachedAuth = getAuth(cachedApp);
   cachedAuth.languageCode = 'tr';
+  cachedDb = getFirestore(cachedApp);
   cachedConfigHash = hash;
-  return cachedAuth;
+  return { auth: cachedAuth, db: cachedDb };
 }
 
-function mapFirebaseUser(user: User): AppUser {
-  const isGoogle = user.providerData.some((p) => p.providerId === 'google.com');
-  const fallbackName = user.email ? user.email.split('@')[0] : 'Okur';
-  return {
-    uid: user.uid,
-    email: user.email || '',
-    displayName: user.displayName || fallbackName,
-    photoURL: user.photoURL || undefined,
-    provider: isGoogle ? 'google' : 'password',
+export function isSuperAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+}
+
+function detectProvider(user: User): AuthProviderType {
+  if (user.providerData.some((p) => p.providerId === 'apple.com')) return 'apple';
+  if (user.providerData.some((p) => p.providerId === 'google.com')) return 'google';
+  return 'password';
+}
+
+/* -------------------------------------------------------------------------- */
+/*                  Kullanıcı Kayıt Defteri (Firestore + Yerel)               */
+/* -------------------------------------------------------------------------- */
+
+function getLocalRegistry(): Record<string, AppUser> {
+  try {
+    const raw = localStorage.getItem(REGISTRY_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, AppUser>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveToLocalRegistry(user: AppUser): void {
+  try {
+    const reg = getLocalRegistry();
+    reg[user.uid] = user;
+    localStorage.setItem(REGISTRY_CACHE_KEY, JSON.stringify(reg));
+  } catch {
+    /* yok say */
+  }
+}
+
+function removeFromLocalRegistry(targetUid: string): void {
+  try {
+    const reg = getLocalRegistry();
+    delete reg[targetUid];
+    localStorage.setItem(REGISTRY_CACHE_KEY, JSON.stringify(reg));
+  } catch {
+    /* yok say */
+  }
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const clean = {} as Record<string, unknown>;
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) clean[k] = v;
+  }
+  return clean as T;
+}
+
+/**
+ * Giriş yapan Firebase kullanıcısını Firestore `users/{uid}` koleksiyonu ile senkronize eder,
+ * rol ve engellenme (`blocked`) durumunu doğrular.
+ */
+async function syncFirebaseUserProfile(fbUser: User, preferredName?: string): Promise<AppUser> {
+  const fb = ensureFirebase();
+  const email = (fbUser.email || '').trim().toLowerCase();
+  const fallbackName = preferredName?.trim() || fbUser.displayName || (email ? email.split('@')[0] : 'Üye');
+  const provider = detectProvider(fbUser);
+  const now = Date.now();
+  const localReg = getLocalRegistry();
+  const localExisting = localReg[fbUser.uid];
+
+  let existingDoc: Partial<AppUser> | null = null;
+  if (fb) {
+    try {
+      const snap = await getDoc(doc(fb.db, 'users', fbUser.uid));
+      if (snap.exists()) {
+        existingDoc = snap.data() as Partial<AppUser>;
+      }
+    } catch {
+      /* Firestore henüz etkinleştirilmemişse yerel kaydı kullan */
+    }
+  }
+
+  const prev = existingDoc ?? localExisting;
+  const role: UserRole = isSuperAdminEmail(email) ? 'admin' : (prev?.role ?? 'member');
+  const status: UserStatus = isSuperAdminEmail(email) ? 'active' : (prev?.status ?? 'active');
+
+  if (status === 'blocked') {
+    if (fb) {
+      await signOut(fb.auth).catch(() => {});
+    }
+    throw new Error('auth/user-blocked');
+  }
+
+  const profile: AppUser = {
+    uid: fbUser.uid,
+    email,
+    displayName: preferredName?.trim() || prev?.displayName || fallbackName,
+    photoURL: fbUser.photoURL || prev?.photoURL || undefined,
+    provider,
+    role,
+    status,
+    createdAt: prev?.createdAt ?? now,
+    lastLoginAt: now,
+    notes: prev?.notes,
   };
+
+  saveToLocalRegistry(profile);
+
+  if (fb) {
+    try {
+      if (existingDoc) {
+        await updateDoc(
+          doc(fb.db, 'users', fbUser.uid),
+          stripUndefined({
+            lastLoginAt: now,
+            displayName: profile.displayName,
+            email: profile.email,
+            photoURL: profile.photoURL ?? null,
+            provider: profile.provider,
+            ...(isSuperAdminEmail(email) ? { role: 'admin', status: 'active' } : {}),
+          }),
+        );
+      } else {
+        await setDoc(doc(fb.db, 'users', fbUser.uid), stripUndefined({ ...profile }));
+      }
+    } catch {
+      /* Firestore yazma izni/veritabanı henüz açılmadıysa sessizce yerel kayıtta tut */
+    }
+  }
+
+  return profile;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -208,15 +297,30 @@ function getLocalAccounts(): LocalAccount[] {
 function getLocalSession(): AppUser | null {
   try {
     const raw = localStorage.getItem(LOCAL_SESSION_KEY);
-    return raw ? (JSON.parse(raw) as AppUser) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AppUser;
+    const reg = getLocalRegistry()[parsed.uid];
+    if (reg?.status === 'blocked' && !isSuperAdminEmail(parsed.email)) {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+      return null;
+    }
+    return {
+      ...parsed,
+      role: isSuperAdminEmail(parsed.email) ? 'admin' : (reg?.role ?? parsed.role ?? 'member'),
+      status: reg?.status ?? parsed.status ?? 'active',
+    };
   } catch {
     return null;
   }
 }
 
 function setLocalSession(user: AppUser | null): void {
-  if (user) localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(user));
-  else localStorage.removeItem(LOCAL_SESSION_KEY);
+  if (user) {
+    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(user));
+    saveToLocalRegistry(user);
+  } else {
+    localStorage.removeItem(LOCAL_SESSION_KEY);
+  }
   emitUser(user);
 }
 
@@ -233,11 +337,16 @@ function bindAuthWatcher(): void {
     firebaseUnsubscribe();
     firebaseUnsubscribe = null;
   }
-  const auth = ensureFirebaseAuth();
-  if (auth) {
-    firebaseUnsubscribe = onAuthStateChanged(auth, (fbUser) => {
+  const fb = ensureFirebase();
+  if (fb) {
+    firebaseUnsubscribe = onAuthStateChanged(fb.auth, async (fbUser) => {
       if (fbUser) {
-        emitUser(mapFirebaseUser(fbUser));
+        try {
+          const profile = await syncFirebaseUserProfile(fbUser);
+          emitUser(profile);
+        } catch {
+          emitUser(null);
+        }
       } else {
         emitUser(getLocalSession());
       }
@@ -252,9 +361,14 @@ export function subscribeToAuth(callback: AuthListener): () => void {
   if (listeners.size === 1) {
     bindAuthWatcher();
   } else {
-    const auth = ensureFirebaseAuth();
-    if (auth?.currentUser) callback(mapFirebaseUser(auth.currentUser));
-    else callback(getLocalSession());
+    const fb = ensureFirebase();
+    if (fb?.auth.currentUser) {
+      void syncFirebaseUserProfile(fb.auth.currentUser)
+        .then(callback)
+        .catch(() => callback(null));
+    } else {
+      callback(getLocalSession());
+    }
   }
   return () => {
     listeners.delete(callback);
@@ -270,15 +384,30 @@ export class FirebaseNotConfiguredError extends Error {
 
 /** Google ile Giriş (Firebase Popup). */
 export async function signInWithGoogle(): Promise<AppUser> {
-  const auth = ensureFirebaseAuth();
-  if (!auth) throw new FirebaseNotConfiguredError();
+  const fb = ensureFirebase();
+  if (!fb) throw new FirebaseNotConfiguredError();
 
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(auth, provider);
-  const mapped = mapFirebaseUser(cred.user);
-  emitUser(mapped);
-  return mapped;
+  const cred = await signInWithPopup(fb.auth, provider);
+  const profile = await syncFirebaseUserProfile(cred.user);
+  emitUser(profile);
+  return profile;
+}
+
+/** Apple ile Giriş (Firebase OAuth Popup). */
+export async function signInWithApple(): Promise<AppUser> {
+  const fb = ensureFirebase();
+  if (!fb) throw new FirebaseNotConfiguredError();
+
+  const provider = new OAuthProvider('apple.com');
+  provider.addScope('email');
+  provider.addScope('name');
+  provider.setCustomParameters({ locale: 'tr' });
+  const cred = await signInWithPopup(fb.auth, provider);
+  const profile = await syncFirebaseUserProfile(cred.user);
+  emitUser(profile);
+  return profile;
 }
 
 /** E-posta ve şifre ile yeni kayıt oluşturur. */
@@ -289,26 +418,23 @@ export async function registerWithEmail(displayName: string, email: string, pass
     throw new Error('auth/weak-password');
   }
 
-  const auth = ensureFirebaseAuth();
-  if (auth) {
-    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  const fb = ensureFirebase();
+  if (fb) {
+    const cred = await createUserWithEmailAndPassword(fb.auth, cleanEmail, password);
     if (cleanName) {
       await updateProfile(cred.user, { displayName: cleanName });
     }
-    const mapped: AppUser = {
-      ...mapFirebaseUser(cred.user),
-      displayName: cleanName || cred.user.displayName || cleanEmail.split('@')[0],
-    };
-    emitUser(mapped);
-    return mapped;
+    const profile = await syncFirebaseUserProfile(cred.user, cleanName);
+    emitUser(profile);
+    return profile;
   }
 
-  // Firebase henüz yapılandırılmadıysa anında yerel hesap oluştur
   const accounts = getLocalAccounts();
   if (accounts.some((a) => a.email === cleanEmail)) {
     throw new Error('auth/email-already-in-use');
   }
   const passwordHash = await hashPassword(password);
+  const now = Date.now();
   const newAcc: LocalAccount = {
     uid: `local-${uid()}`,
     email: cleanEmail,
@@ -321,6 +447,10 @@ export async function registerWithEmail(displayName: string, email: string, pass
     email: newAcc.email,
     displayName: newAcc.displayName,
     provider: 'local',
+    role: isSuperAdminEmail(newAcc.email) ? 'admin' : 'member',
+    status: 'active',
+    createdAt: now,
+    lastLoginAt: now,
   };
   setLocalSession(sessionUser);
   return sessionUser;
@@ -329,13 +459,13 @@ export async function registerWithEmail(displayName: string, email: string, pass
 /** E-posta ve şifre ile giriş yapar. */
 export async function loginWithEmail(email: string, password: string): Promise<AppUser> {
   const cleanEmail = email.trim().toLowerCase();
-  const auth = ensureFirebaseAuth();
+  const fb = ensureFirebase();
 
-  if (auth) {
-    const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-    const mapped = mapFirebaseUser(cred.user);
-    emitUser(mapped);
-    return mapped;
+  if (fb) {
+    const cred = await signInWithEmailAndPassword(fb.auth, cleanEmail, password);
+    const profile = await syncFirebaseUserProfile(cred.user);
+    emitUser(profile);
+    return profile;
   }
 
   const accounts = getLocalAccounts();
@@ -344,28 +474,37 @@ export async function loginWithEmail(email: string, password: string): Promise<A
   if (!found || found.passwordHash !== passwordHash) {
     throw new Error('auth/invalid-credential');
   }
+  const prev = getLocalRegistry()[found.uid];
+  if (prev?.status === 'blocked' && !isSuperAdminEmail(found.email)) {
+    throw new Error('auth/user-blocked');
+  }
+  const now = Date.now();
   const sessionUser: AppUser = {
     uid: found.uid,
     email: found.email,
-    displayName: found.displayName,
+    displayName: prev?.displayName || found.displayName,
     provider: 'local',
+    role: isSuperAdminEmail(found.email) ? 'admin' : (prev?.role ?? 'member'),
+    status: 'active',
+    createdAt: prev?.createdAt ?? now,
+    lastLoginAt: now,
+    notes: prev?.notes,
   };
   setLocalSession(sessionUser);
   return sessionUser;
 }
 
-/** Şifre sıfırlama e-postası gönderir (Firebase bağlıysa). */
 export async function resetUserPassword(email: string): Promise<void> {
-  const auth = ensureFirebaseAuth();
-  if (!auth) throw new FirebaseNotConfiguredError();
-  await sendPasswordResetEmail(auth, email.trim());
+  const fb = ensureFirebase();
+  if (!fb) throw new FirebaseNotConfiguredError();
+  await sendPasswordResetEmail(fb.auth, email.trim());
 }
 
 export async function logoutUser(): Promise<void> {
-  const auth = ensureFirebaseAuth();
-  if (auth) {
+  const fb = ensureFirebase();
+  if (fb) {
     try {
-      await signOut(auth);
+      await signOut(fb.auth);
     } catch {
       /* yok say */
     }
@@ -373,28 +512,179 @@ export async function logoutUser(): Promise<void> {
   setLocalSession(null);
 }
 
+/* -------------------------------------------------------------------------- */
+/*                     Admin Kullanıcı Yönetim Servisleri                     */
+/* -------------------------------------------------------------------------- */
+
+export type FirestoreSyncState = 'connected' | 'local-only' | 'loading';
+
+function sortUsers(list: AppUser[]): AppUser[] {
+  return [...list].sort((a, b) => (b.lastLoginAt ?? b.createdAt ?? 0) - (a.lastLoginAt ?? a.createdAt ?? 0));
+}
+
+/**
+ * Kayıtlı tüm üyeleri gerçek zamanlı (Firestore `onSnapshot` + yerel önbellek) dinler.
+ */
+export function subscribeToManagedUsers(
+  onUsers: (users: AppUser[]) => void,
+  onSyncState?: (state: FirestoreSyncState) => void,
+): () => void {
+  const emitFromLocal = () => {
+    onUsers(sortUsers(Object.values(getLocalRegistry())));
+  };
+
+  const fb = ensureFirebase();
+  if (!fb) {
+    onSyncState?.('local-only');
+    emitFromLocal();
+    return () => {};
+  }
+
+  onSyncState?.('loading');
+  const unsub = onSnapshot(
+    collection(fb.db, 'users'),
+    (snapshot) => {
+      const merged: Record<string, AppUser> = { ...getLocalRegistry() };
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as AppUser;
+        const email = (data.email || '').toLowerCase();
+        merged[docSnap.id] = {
+          ...data,
+          uid: docSnap.id,
+          role: isSuperAdminEmail(email) ? 'admin' : (data.role ?? 'member'),
+          status: isSuperAdminEmail(email) ? 'active' : (data.status ?? 'active'),
+        };
+      });
+      try {
+        localStorage.setItem(REGISTRY_CACHE_KEY, JSON.stringify(merged));
+      } catch {
+        /* yok say */
+      }
+      onSyncState?.('connected');
+      onUsers(sortUsers(Object.values(merged)));
+    },
+    () => {
+      onSyncState?.('local-only');
+      emitFromLocal();
+    },
+  );
+
+  return unsub;
+}
+
+export async function adminSetUserRole(target: AppUser, role: UserRole): Promise<void> {
+  if (isSuperAdminEmail(target.email)) {
+    throw new Error('Kurucu yöneticinin yetkisi değiştirilemez.');
+  }
+  const now = Date.now();
+  const updated: AppUser = {
+    ...target,
+    role,
+    createdAt: target.createdAt ?? now,
+    lastLoginAt: target.lastLoginAt ?? now,
+  };
+  saveToLocalRegistry(updated);
+
+  const fb = ensureFirebase();
+  if (fb) {
+    await updateDoc(doc(fb.db, 'users', target.uid), { role }).catch(async () => {
+      await setDoc(doc(fb.db, 'users', target.uid), stripUndefined({ ...updated }), { merge: true }).catch(() => {});
+    });
+  }
+}
+
+export async function adminSetUserStatus(target: AppUser, status: UserStatus): Promise<void> {
+  if (isSuperAdminEmail(target.email)) {
+    throw new Error('Kurucu yönetici askıya alınamaz.');
+  }
+  const now = Date.now();
+  const updated: AppUser = {
+    ...target,
+    status,
+    createdAt: target.createdAt ?? now,
+    lastLoginAt: target.lastLoginAt ?? now,
+  };
+  saveToLocalRegistry(updated);
+
+  const fb = ensureFirebase();
+  if (fb) {
+    await updateDoc(doc(fb.db, 'users', target.uid), { status }).catch(async () => {
+      await setDoc(doc(fb.db, 'users', target.uid), stripUndefined({ ...updated }), { merge: true }).catch(() => {});
+    });
+  }
+}
+
+export async function adminUpdateUserDetails(
+  target: AppUser,
+  updates: { displayName: string; notes?: string },
+): Promise<void> {
+  const now = Date.now();
+  const cleanName = updates.displayName.trim() || target.displayName;
+  const cleanNotes = updates.notes?.trim() || undefined;
+  const updated: AppUser = {
+    ...target,
+    displayName: cleanName,
+    notes: cleanNotes,
+    createdAt: target.createdAt ?? now,
+    lastLoginAt: target.lastLoginAt ?? now,
+  };
+  saveToLocalRegistry(updated);
+
+  const fb = ensureFirebase();
+  if (fb) {
+    await setDoc(
+      doc(fb.db, 'users', target.uid),
+      { ...stripUndefined({ ...updated }), notes: cleanNotes ?? null },
+      { merge: true },
+    ).catch(() => {});
+  }
+}
+
+export async function adminDeleteUserRecord(target: AppUser): Promise<void> {
+  if (isSuperAdminEmail(target.email)) {
+    throw new Error('Kurucu yönetici kaydı silinemez.');
+  }
+  removeFromLocalRegistry(target.uid);
+  const accounts = getLocalAccounts().filter((a) => a.uid !== target.uid);
+  localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(accounts));
+
+  const fb = ensureFirebase();
+  if (fb) {
+    await deleteDoc(doc(fb.db, 'users', target.uid)).catch(() => {});
+  }
+}
+
 export function friendlyAuthError(error: unknown): string {
   if (error instanceof FirebaseNotConfiguredError) {
-    return 'Google ile giriş için Firebase Web yapılandırmasını eklemeniz gerekiyor. Aşağıdaki "Firebase Bağlantısı" bölümünden 30 saniyede etkinleştirebilirsiniz.';
+    return 'Kimlik doğrulama servisi şu an yapılandırılmamış.';
   }
-  const raw = error instanceof Error ? `${error.name} ${error.message} ${(error as { code?: string }).code ?? ''}` : String(error ?? '');
+  const raw =
+    error instanceof Error
+      ? `${error.name} ${error.message} ${(error as { code?: string }).code ?? ''}`
+      : String(error ?? '');
   const msg = raw.toLowerCase();
 
+  if (msg.includes('auth/user-blocked') || msg.includes('auth/user-disabled')) {
+    return 'Bu hesap yönetici tarafından askıya alınmıştır. Lütfen site yöneticisiyle iletişime geçin.';
+  }
   if (msg.includes('auth/configuration-not-found') || msg.includes('configuration_not_found')) {
-    return 'Firebase projenizde Authentication henüz başlatılmamış. Firebase Console → Build → Authentication sayfasında "Get started" butonuna basıp "Google" ve "Email/Password" girişlerini etkinleştirin.';
+    return 'Kimlik doğrulama servisi henüz başlatılmamış. Lütfen yönetici panelinden giriş sağlayıcılarını kontrol edin.';
   }
   if (msg.includes('auth/unauthorized-domain')) {
     const host = typeof window !== 'undefined' ? window.location.hostname : 'alan-adiniz.vercel.app';
-    return `Bu alan adı (${host}) Firebase projenizde henüz yetkilendirilmemiş. Firebase Console → Authentication → Settings → Authorized domains listesine "${host}" adresini ekleyin.`;
+    return `Bu alan adı (${host}) henüz yetkilendirilmemiş. Firebase Authorized domains listesine "${host}" adresini ekleyin.`;
   }
   if (msg.includes('auth/operation-not-allowed')) {
-    return 'Bu giriş yöntemi Firebase Console üzerinde henüz açılmamış. Firebase Console → Authentication → Sign-in method bölümünden "Google" ve "Email/Password" sağlayıcılarını etkinleştirin.';
+    return 'Seçtiğiniz giriş yöntemi (Apple / Google / E-posta) henüz Firebase Authentication → Sign-in method bölümünde etkinleştirilmemiş.';
   }
   if (msg.includes('auth/popup-closed-by-user') || msg.includes('auth/cancelled-popup-request')) {
-    return 'Google giriş penceresi işlem tamamlanmadan kapatıldı.';
+    return 'Giriş penceresi işlem tamamlanmadan kapatıldı.';
   }
   if (msg.includes('auth/popup-blocked')) {
     return 'Tarayıcınız açılır pencereyi (popup) engelledi. Lütfen bu site için açılır pencerelere izin verip tekrar deneyin.';
+  }
+  if (msg.includes('auth/account-exists-with-different-credential')) {
+    return 'Bu e-posta adresi farklı bir giriş yöntemiyle (ör. Google veya E-posta) kaydedilmiş. Lütfen o yöntemle giriş yapın.';
   }
   if (msg.includes('auth/email-already-in-use')) {
     return 'Bu e-posta adresiyle zaten bir hesap bulunuyor. "Giriş Yap" sekmesini kullanabilirsiniz.';
@@ -414,9 +704,6 @@ export function friendlyAuthError(error: unknown): string {
   }
   if (msg.includes('auth/too-many-requests')) {
     return 'Çok fazla başarısız deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.';
-  }
-  if (msg.includes('auth/invalid-api-key') || msg.includes('api-key-not-valid')) {
-    return 'Girilen Firebase API anahtarı geçersiz. Lütfen Firebase Web yapılandırmasını kontrol edin.';
   }
   const code = (error as { code?: string })?.code;
   return `Kimlik doğrulama sırasında bir sorun oluştu${code ? ` (${code})` : ''}. Lütfen tekrar deneyin.`;
