@@ -86,6 +86,9 @@ interface AppContextValue {
   setNewspaperImageCredit: (credit: string | null) => void;
 
   // Asistan
+  assistantOpen: boolean;
+  openAssistant: () => void;
+  closeAssistant: () => void;
   assistantRequest: AssistantRequest | null;
   sendToAssistant: (text: string, mode?: AssistantMode) => void;
   clearAssistantRequest: () => void;
@@ -129,6 +132,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [newspaperImage, setNewspaperImage] = useState<string | null>(null);
   const [newspaperImageCredit, setNewspaperImageCredit] = useState<string | null>(null);
 
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantRequest, setAssistantRequest] = useState<AssistantRequest | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -257,7 +261,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [user, notify],
   );
 
+  const openAssistant = useCallback(() => setAssistantOpen(true), []);
+  const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+
   const sendToAssistant = useCallback((text: string, mode: AssistantMode = 'text') => {
+    setAssistantOpen(true);
     setAssistantRequest({ id: uid(), text, mode });
   }, []);
   const clearAssistantRequest = useCallback(() => setAssistantRequest(null), []);
@@ -309,6 +317,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setNewspaperImage,
       newspaperImageCredit,
       setNewspaperImageCredit,
+      assistantOpen,
+      openAssistant,
+      closeAssistant,
       assistantRequest,
       sendToAssistant,
       clearAssistantRequest,
@@ -353,6 +364,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       newspaper,
       newspaperImage,
       newspaperImageCredit,
+      assistantOpen,
+      openAssistant,
+      closeAssistant,
       assistantRequest,
       sendToAssistant,
       clearAssistantRequest,

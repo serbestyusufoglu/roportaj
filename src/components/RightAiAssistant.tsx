@@ -50,8 +50,8 @@ const WELCOME_MESSAGE: AssistantMessage = {
   mode: 'text',
   text:
     'Merhaba! Ben **Zaman Kalemi Asistanı**.\n\n' +
-    '- Sol taraftaki **hikâye** veya **tarihi röportajı** anlık olarak takip ederim; sonunu değiştirebilir, diyalog ekleyebilir veya röportaj soruları önerebilirim.\n' +
-    '- **Görsel Oluştur** moduna geçerek ya da mesajınızın başına `/gorsel` yazarak hikâye kapağı ve gazete gravürü üretebilirsiniz.',
+    '- Ekrandaki aktif **hikâye** veya **söyleşiyi** anlık olarak takip ederim; sonunu değiştirebilir, diyalog ekleyebilir veya soru önerebilirim.\n' +
+    '- **Görsel Oluştur** moduna geçerek ya da mesajınızın başına `/gorsel` yazarak hikâye kapağı ve gazete portresi üretebilirsiniz.',
 };
 
 export default function RightAiAssistant() {
@@ -68,6 +68,8 @@ export default function RightAiAssistant() {
     newspaper,
     setNewspaperImage,
     setNewspaperImageCredit,
+    assistantOpen,
+    closeAssistant,
     assistantRequest,
     clearAssistantRequest,
     notify,
@@ -84,8 +86,10 @@ export default function RightAiAssistant() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, loading]);
+    if (assistantOpen) {
+      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    }
+  }, [messages, loading, assistantOpen]);
 
   /** Sol panelin anlık bağlam özeti */
   const contextInfo = useMemo(() => {
@@ -354,13 +358,23 @@ export default function RightAiAssistant() {
             </div>
           </div>
 
-          <button
-            onClick={resetChat}
-            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
-            title="Sohbeti temizle"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={resetChat}
+              className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
+              title="Sohbeti temizle"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+            <button
+              onClick={closeAssistant}
+              className="rounded-lg p-1.5 text-stone-300 transition hover:bg-stone-800 hover:text-white"
+              title="Asistanı kapat"
+              aria-label="Asistanı kapat"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Çift Modlu Anahtar */}
