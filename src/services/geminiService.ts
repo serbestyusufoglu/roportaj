@@ -531,7 +531,7 @@ ${truncate(context, 12000)}
 - Hikâye düzenleme isteklerinde (sonunu değiştir, uzat, diyalog ekle vb.) doğrudan yeni metni yaz.
 - Röportaj için soru önerirken kişinin dönemine ve hayatına özgü, ilginç ve özgün sorular öner.
 - Gerektiğinde **kalın**, madde işaretli listeler ve kısa başlıklar kullanabilirsin.
-- Görsel istenirse kullanıcıya "Görsel Oluştur" modunu ya da /gorsel komutunu hatırlat.`,
+- Görsel üretim özelliğin bulunmuyor; görsel istenirse yalnızca metin, kurgu, hikâye düzenleme ve söyleşi konularında yardımcı olabildiğini nazikçe belirt.`,
       generation_config: { thinking_level: 'minimal' },
     }),
   );

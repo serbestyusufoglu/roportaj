@@ -66,7 +66,7 @@ function Shell() {
         <button
           type="button"
           onClick={openAssistant}
-          title="AI Asistan & Görsel Stüdyosu"
+          title="AI Asistan"
           aria-label="AI Asistanı Aç"
           className="group fixed bottom-5 right-5 z-40 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-stone-950 shadow-2xl shadow-black/70 ring-2 ring-amber-300/40 transition duration-200 hover:scale-105 hover:from-amber-300 hover:to-amber-500"
         >

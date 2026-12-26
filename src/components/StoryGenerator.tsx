@@ -14,7 +14,6 @@ import {
   Lock,
   MapPin,
   MessageSquareText,
-  Paintbrush,
   Printer,
   Rocket,
   Search,
@@ -307,12 +306,6 @@ export default function StoryGenerator() {
               {!user ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <BookmarkPlus className="h-4 w-4 text-amber-400" />} Arşivime Kaydet
             </button>
             <div className="flex-1" />
-            <button
-              onClick={() => sendToAssistant('Bu hikâyeye kapak görseli çiz', 'image')}
-              className="btn bg-gradient-to-r from-fuchsia-500/20 to-amber-500/20 text-amber-100 ring-1 ring-amber-500/40 hover:from-fuchsia-500/30 hover:to-amber-500/30"
-            >
-              <Paintbrush className="h-4 w-4" /> Kapak Görseli Çiz
-            </button>
             <button onClick={() => sendToAssistant('Bu hikâyeyi kısaca eleştir ve geliştirmek için 3 somut öneri ver.')} className="btn-ghost">
               <MessageSquareText className="h-4 w-4" /> Asistana Danış
             </button>
