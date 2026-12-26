@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -14,19 +14,23 @@ import {
   Lock,
   MapPin,
   MessageSquareText,
+  Pause,
+  Play,
   Printer,
   Rocket,
   Search,
   Shuffle,
   Smile,
   Sparkles,
+  Square,
   Users,
+  Volume2,
   Wand2,
   X,
   Zap,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { friendlyError, generateStory } from '../services/geminiService';
+import { friendlyError, generateStory, synthesizeStorySpeech } from '../services/geminiService';
 import { EMPTY_STORY_INPUT, GENRE_DESCRIPTIONS, GENRE_LABELS, LENGTH_LABELS, STORY_SAMPLES } from '../data/story';
 import type { Story, StoryGenre, StoryInput, StoryLength } from '../types';
 import { copyToClipboard, downloadElementAsPdf, downloadText, printElement, slugify, uid } from '../utils/helpers';
@@ -38,6 +42,8 @@ const GENRE_ICONS: Record<StoryGenre, typeof Sparkles> = {
   bilimkurgu: Rocket,
   cocuk: Smile,
 };
+
+const SPEED_OPTIONS = [1, 1.25, 1.5, 0.9] as const;
 
 export function storyToPlainText(story: Story): string {
   return `${story.title}\n${'='.repeat(Math.min(60, story.title.length))}\n\n${story.paragraphs.join('\n\n')}\n\n— Zaman Kalemi ile oluşturuldu —`;
@@ -79,7 +85,183 @@ export default function StoryGenerator() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
+
+  // Sesli Okuma (TTS) durumu
+  const [ttsState, setTtsState] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  const [activeParagraph, setActiveParagraph] = useState<number | null>(null);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+
   const pageRef = useRef<HTMLDivElement>(null);
+  const ttsSessionRef = useRef(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+  const rateRef = useRef<number>(1);
+  const usingBrowserSpeechRef = useRef(false);
+
+  const cleanupAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    usingBrowserSpeechRef.current = false;
+  }, []);
+
+  const stopReading = useCallback(() => {
+    ttsSessionRef.current += 1;
+    cleanupAudio();
+    setTtsState('idle');
+    setActiveParagraph(null);
+  }, [cleanupAudio]);
+
+  // Hikâye değiştiğinde veya bileşenden çıkıldığında sesi temizle
+  useEffect(() => {
+    stopReading();
+  }, [story?.id, stopReading]);
+
+  useEffect(() => {
+    return () => {
+      ttsSessionRef.current += 1;
+      cleanupAudio();
+    };
+  }, [cleanupAudio]);
+
+  const speakWithBrowserFallback = (text: string, sessionId: number): Promise<void> =>
+    new Promise((resolve) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        resolve();
+        return;
+      }
+      usingBrowserSpeechRef.current = true;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'tr-TR';
+      utterance.rate = rateRef.current;
+      const voices = window.speechSynthesis.getVoices();
+      const trVoice = voices.find((v) => v.lang.toLowerCase().startsWith('tr'));
+      if (trVoice) utterance.voice = trVoice;
+
+      utterance.onend = () => {
+        usingBrowserSpeechRef.current = false;
+        resolve();
+      };
+      utterance.onerror = () => {
+        usingBrowserSpeechRef.current = false;
+        resolve();
+      };
+
+      if (ttsSessionRef.current !== sessionId) {
+        resolve();
+        return;
+      }
+      setTtsState('playing');
+      window.speechSynthesis.speak(utterance);
+    });
+
+  const playBlobSegment = (blob: Blob, sessionId: number): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (ttsSessionRef.current !== sessionId) {
+        resolve();
+        return;
+      }
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+      }
+      const url = URL.createObjectURL(blob);
+      objectUrlRef.current = url;
+      const audio = new Audio(url);
+      audio.playbackRate = rateRef.current;
+      audioRef.current = audio;
+
+      audio.onended = () => resolve();
+      audio.onerror = () => reject(new Error('Ses oynatılamadı'));
+
+      setTtsState('playing');
+      audio.play().catch(reject);
+    });
+
+  const startReading = async () => {
+    if (!story) return;
+    stopReading();
+    const sessionId = ttsSessionRef.current;
+    const genre = story.input.genre;
+    const segments = story.paragraphs.map((p, idx) => (idx === 0 ? `${story.title}. ${p}` : p));
+    const prefetched = new Map<number, Promise<Blob>>();
+
+    const getSegment = (index: number): Promise<Blob> => {
+      let existing = prefetched.get(index);
+      if (!existing) {
+        existing = synthesizeStorySpeech(segments[index], genre);
+        prefetched.set(index, existing);
+      }
+      return existing;
+    };
+
+    for (let i = 0; i < segments.length; i++) {
+      if (ttsSessionRef.current !== sessionId) return;
+      setActiveParagraph(i);
+      setTtsState('loading');
+
+      try {
+        const blobPromise = getSegment(i);
+        // Bir sonraki paragrafı şimdiden arka planda hazırla (kesintisiz geçiş)
+        if (i + 1 < segments.length) {
+          void getSegment(i + 1).catch(() => {});
+        }
+        const blob = await blobPromise;
+        if (ttsSessionRef.current !== sessionId) return;
+        await playBlobSegment(blob, sessionId);
+      } catch {
+        if (ttsSessionRef.current !== sessionId) return;
+        await speakWithBrowserFallback(segments[i], sessionId);
+      }
+    }
+
+    if (ttsSessionRef.current === sessionId) {
+      cleanupAudio();
+      setTtsState('idle');
+      setActiveParagraph(null);
+    }
+  };
+
+  const togglePauseResume = () => {
+    if (ttsState === 'playing') {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        setTtsState('paused');
+      } else if (usingBrowserSpeechRef.current && 'speechSynthesis' in window) {
+        window.speechSynthesis.pause();
+        setTtsState('paused');
+      }
+    } else if (ttsState === 'paused') {
+      if (audioRef.current) {
+        void audioRef.current.play();
+        setTtsState('playing');
+      } else if (usingBrowserSpeechRef.current && 'speechSynthesis' in window) {
+        window.speechSynthesis.resume();
+        setTtsState('playing');
+      }
+    }
+  };
+
+  const cycleSpeed = () => {
+    const idx = SPEED_OPTIONS.indexOf(playbackRate as (typeof SPEED_OPTIONS)[number]);
+    const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+    setPlaybackRate(next);
+    rateRef.current = next;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = next;
+    }
+  };
 
   const requireMember = (actionName: string): boolean => {
     if (user) return true;
@@ -100,6 +282,7 @@ export default function StoryGenerator() {
 
   const handleGenerate = async () => {
     if (!canSubmit) return;
+    stopReading();
     setLoading(true);
     setError(null);
     try {
@@ -129,6 +312,7 @@ export default function StoryGenerator() {
 
   const handlePdf = async () => {
     if (!story || !pageRef.current || !requireMember('PDF olarak dışa aktarma')) return;
+    stopReading();
     setPdfLoading(true);
     try {
       await downloadElementAsPdf(pageRef.current, `${slugify(story.title)}.pdf`);
@@ -143,6 +327,7 @@ export default function StoryGenerator() {
 
   const handlePrint = () => {
     if (!story || !pageRef.current || !requireMember('yazdırma (basma)')) return;
+    stopReading();
     printElement(pageRef.current, story.title);
   };
 
@@ -272,6 +457,69 @@ export default function StoryGenerator() {
       <div className="min-w-0">
         {story && !loading && (
           <div className="mb-3 flex flex-wrap items-center gap-2">
+            {/* Sesli Okuma Kontrolleri (Üst Bar) */}
+            {ttsState === 'idle' ? (
+              <button
+                type="button"
+                onClick={() => void startReading()}
+                className="btn bg-gradient-to-br from-amber-400 to-amber-600 font-semibold text-stone-950 shadow-md shadow-amber-950/30 hover:from-amber-300 hover:to-amber-500"
+                title="Hikâyeyi doğal Türkçe sesle dinle"
+              >
+                <Volume2 className="h-4 w-4" />
+                <span>Sesli Oku</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-1">
+                {ttsState === 'loading' ? (
+                  <span className="inline-flex items-center gap-2 px-2.5 py-1 text-xs font-medium text-amber-200">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                    Seslendiriliyor…
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={togglePauseResume}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-semibold text-stone-950 transition hover:bg-amber-300"
+                  >
+                    {ttsState === 'paused' ? (
+                      <>
+                        <Play className="h-3.5 w-3.5 fill-current" /> Devam Et
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3.5 w-3.5 fill-current" /> Duraklat
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={cycleSpeed}
+                  className="rounded-lg bg-stone-900/80 px-2 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-stone-800"
+                  title="Okuma hızını değiştir"
+                >
+                  {playbackRate}x
+                </button>
+
+                {activeParagraph !== null && (
+                  <span className="hidden px-1.5 text-[11px] text-amber-200/80 sm:inline">
+                    {activeParagraph + 1}/{story.paragraphs.length}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={stopReading}
+                  className="inline-flex items-center gap-1 rounded-lg bg-red-500/20 px-2 py-1 text-xs font-medium text-red-200 transition hover:bg-red-500/30"
+                  title="Okumayı durdur"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  <span>Durdur</span>
+                </button>
+              </div>
+            )}
+
             <button onClick={handleCopy} className="btn-ghost" title={!user ? 'Üyelere özel — Giriş yapın' : undefined}>
               {!user ? (
                 <Lock className="h-3.5 w-3.5 text-amber-400" />
@@ -332,7 +580,6 @@ export default function StoryGenerator() {
           >
             {story.coverImage && (
               <figure className="group relative mb-9">
-                {/* Arka plan görseli: html2canvas object-fit desteklemediği için PDF'de de doğru kırpılır */}
                 <div
                   role="img"
                   aria-label={`${story.title} kapak görseli`}
@@ -359,20 +606,24 @@ export default function StoryGenerator() {
             <Ornament className="my-7" />
 
             <div className="space-y-5 text-justify font-serif text-[17px] leading-[1.9] text-stone-800">
-              {story.paragraphs.map((p, i) =>
-                i === 0 ? (
-                  <p key={i}>
+              {story.paragraphs.map((p, i) => {
+                const isReadingThis = activeParagraph === i && ttsState !== 'idle';
+                const highlightCls = isReadingThis
+                  ? 'rounded-md bg-amber-900/[0.08] px-3 py-1 -mx-3 ring-1 ring-amber-800/25 transition-colors duration-300'
+                  : 'transition-colors duration-300';
+                return i === 0 ? (
+                  <p key={i} className={highlightCls}>
                     <span className="float-left mr-2 mt-1 font-display text-[3.6rem] font-bold leading-[0.85] text-amber-800">
                       {p.charAt(0)}
                     </span>
                     {p.slice(1)}
                   </p>
                 ) : (
-                  <p key={i} className="indent-8">
+                  <p key={i} className={`indent-8 ${highlightCls}`}>
                     {p}
                   </p>
-                ),
-              )}
+                );
+              })}
             </div>
 
             <Ornament className="mt-10" />

@@ -17,6 +17,8 @@ export const TEXT_MODEL = 'gemini-helium';
 export const FALLBACK_TEXT_MODEL = 'gemini-3.5-flash-lite';
 export const IMAGE_MODEL = 'gemini-nano-banana-2.1';
 export const FALLBACK_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
+export const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+export const FALLBACK_TTS_MODEL = 'gemini-3.8-flash-tts';
 
 const TEXT_MODELS = [TEXT_MODEL, FALLBACK_TEXT_MODEL] as const;
 
@@ -85,6 +87,7 @@ export function hasApiKey(): boolean {
 }
 
 let clientCache: { key: string; client: GoogleGenAI } | null = null;
+let betaClientCache: { key: string; client: GoogleGenAI } | null = null;
 
 function getClient(explicitKey?: string): GoogleGenAI {
   const key = explicitKey ? sanitizeApiKey(explicitKey) : getApiKey();
@@ -96,6 +99,21 @@ function getClient(explicitKey?: string): GoogleGenAI {
     clientCache = { key, client: new GoogleGenAI({ apiKey: key }) };
   }
   return clientCache.client;
+}
+
+function getBetaClient(): GoogleGenAI {
+  const key = getApiKey();
+  if (!key) throw new MissingApiKeyError();
+  if (!/^[\x20-\x7E]+$/.test(key)) {
+    throw new Error('API_KEY_NON_ASCII');
+  }
+  if (!betaClientCache || betaClientCache.key !== key) {
+    betaClientCache = {
+      key,
+      client: new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } }),
+    };
+  }
+  return betaClientCache.client;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -679,7 +697,79 @@ export async function generateImage(prompt: string, aspect: ImageAspect = 'lands
 }
 
 /* -------------------------------------------------------------------------- */
-/*                              6) Bağlantı testi                             */
+/*                       6) Hikâye Seslendirme (Gemini TTS)                   */
+/* -------------------------------------------------------------------------- */
+
+const GENRE_VOICE_STYLE: Record<StoryInput['genre'], string> = {
+  masalsi: 'sıcak, büyülü ve tatlı dilli bir Türk masal anlatıcısı tonuyla',
+  gizem: 'merak uyandıran, sakin, gizemli ve atmosferik bir öykü anlatıcısı tonuyla',
+  tarihi: 'vakur, derin, akıcı ve edebi bir Türkçe sesli kitap anlatıcısı tonuyla',
+  bilimkurgu: 'duru, etkileyici ve düşündürücü bir sesli kitap anlatıcısı tonuyla',
+  cocuk: 'neşeli, sevecen, anlaşılır ve sıcak bir çocuk masalı anlatıcısı tonuyla',
+};
+
+const ttsBlobCache = new Map<string, Blob>();
+
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+/**
+ * Verilen hikâye paragrafını Gemini 3.8 TTS ile doğal Türkçe ses (`audio/wav`) olarak sentezler.
+ */
+export async function synthesizeStorySpeech(text: string, genre: StoryInput['genre']): Promise<Blob> {
+  const clean = text.trim();
+  const cacheKey = `${genre}:${clean}`;
+  const cached = ttsBlobCache.get(cacheKey);
+  if (cached) return cached;
+
+  const ai = getBetaClient();
+  let lastError: unknown;
+
+  for (const model of [TTS_MODEL, FALLBACK_TTS_MODEL]) {
+    try {
+      const interaction = await ai.interactions.create({
+        model,
+        input: [
+          {
+            type: 'text',
+            text: clean,
+            annotations: [{ type: 'speech_metadata', style: GENRE_VOICE_STYLE[genre] }],
+          },
+        ],
+        store: false,
+        response_modalities: ['audio'],
+        generation_config: {
+          speech_config: [{ voice: 'Aoede', language: 'tr-TR' }],
+        },
+      });
+
+      const audioData = interaction.output_audio?.data;
+      const mimeType = interaction.output_audio?.mime_type || 'audio/wav';
+      if (audioData) {
+        const blob = base64ToBlob(audioData, mimeType);
+        if (ttsBlobCache.size >= 30) {
+          const oldest = ttsBlobCache.keys().next().value;
+          if (oldest) ttsBlobCache.delete(oldest);
+        }
+        ttsBlobCache.set(cacheKey, blob);
+        return blob;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError ?? new Error('Ses oluşturulamadı');
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              7) Bağlantı testi                             */
 /* -------------------------------------------------------------------------- */
 
 export async function testApiKey(key: string): Promise<void> {
