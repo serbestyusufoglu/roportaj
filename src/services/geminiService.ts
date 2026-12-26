@@ -117,7 +117,7 @@ export function friendlyError(error: unknown): string {
   console.error('[Zaman Kalemi Gemini Hatası]', error);
 
   if (error instanceof MissingApiKeyError) {
-    return 'Gemini API anahtarı bulunamadı. Sağ üstteki "API Ayarları" butonundan kendi anahtarınızı ekleyin.';
+    return 'Yapay zekâ servis yapılandırması bulunamadı. Lütfen daha sonra tekrar deneyin.';
   }
 
   const raw = extractErrorText(error);
@@ -126,39 +126,33 @@ export function friendlyError(error: unknown): string {
   if (
     msg.includes('api_key_non_ascii') ||
     msg.includes('iso-8859-1') ||
-    msg.includes("failed to execute 'append' on 'headers'")
-  ) {
-    return 'API anahtarında geçersiz boşluk veya özel karakter var. Sağ üstteki "API Ayarları" butonundan geçerli "AIza..." anahtarınızı girin.';
-  }
-  if (
+    msg.includes("failed to execute 'append' on 'headers'") ||
     msg.includes('api key not valid') ||
     msg.includes('api_key_invalid') ||
     msg.includes('invalid api key') ||
     msg.includes('unauthenticated') ||
-    msg.includes('401')
+    msg.includes('401') ||
+    msg.includes('leaked')
   ) {
-    return 'API anahtarı geçersiz görünüyor. Google AI Studio\'dan aldığınız "AIza..." ile başlayan anahtarı sağ üstteki "API Ayarları" bölümünden girin.';
-  }
-  if (msg.includes('leaked')) {
-    return 'Bu API anahtarı herkese açık paylaşıldığı için Google tarafından devre dışı bırakılmış. Google AI Studio\'dan yeni bir anahtar oluşturup "API Ayarları"na girin.';
+    return 'Yapay zekâ servisi kimlik doğrulaması başarısız oldu. Lütfen yöneticiyle iletişime geçin.';
   }
   if (msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('quota') || msg.includes('rate limit')) {
-    return 'API kullanım kotası doldu ya da çok sık istek gönderildi. Birkaç saniye bekleyip tekrar deneyin.';
+    return 'Kullanım kotası yoğunluğu nedeniyle istek bekletildi. Birkaç saniye bekleyip tekrar deneyin.';
   }
   if (msg.includes('location is not supported')) {
-    return 'Bulunduğunuz bölge için Gemini API erişimi kısıtlı görünüyor.';
+    return 'Bulunduğunuz bölge için yapay zekâ servis erişimi kısıtlı görünüyor.';
   }
   if (msg.includes('403') || msg.includes('permission_denied') || msg.includes('permission')) {
-    return 'API anahtarının bu işlem için yetkisi yok veya kısıtlanmış (HTTP referrer kısıtlaması varsa kaldırın ya da "API Ayarları"ndan yeni anahtar girin).';
+    return 'Yapay zekâ servisine erişim yetkisi kısıtlanmış görünüyor.';
   }
   if (msg.includes('404') || msg.includes('not_found') || msg.includes('not found')) {
-    return 'İstenen yapay zekâ modeli bulunamadı veya bu API anahtarı için henüz aktif değil.';
+    return 'İstenen yapay zekâ modeli şu an erişilebilir değil.';
   }
   if (msg.includes('503') || msg.includes('overloaded') || msg.includes('unavailable')) {
-    return 'Gemini sunucuları şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.';
+    return 'Yapay zekâ sunucuları şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.';
   }
   if (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed')) {
-    return 'Gemini sunucusuna bağlanılamadı. İnternet bağlantınızı veya reklam/ağ engelleyicinizi kontrol edin.';
+    return 'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.';
   }
   if (msg.includes('safety') || msg.includes('blocked') || msg.includes('prohibited')) {
     return 'İçerik güvenlik filtrelerine takıldı. Lütfen isteğinizi farklı bir şekilde ifade edin.';
@@ -167,8 +161,7 @@ export function friendlyError(error: unknown): string {
     return 'Yapay zekâ yanıtı beklenen biçimde gelmedi. Lütfen tekrar deneyin.';
   }
 
-  const shortDetail = raw.replace(/\s+/g, ' ').slice(0, 140);
-  return `İstek tamamlanamadı (${shortDetail}). Sağ üstteki "API Ayarları"ndan anahtarınızı test edebilirsiniz.`;
+  return 'İstek tamamlanamadı. Lütfen birkaç saniye sonra tekrar deneyin.';
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

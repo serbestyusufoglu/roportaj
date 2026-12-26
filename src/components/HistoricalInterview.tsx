@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Lightbulb,
   Loader2,
+  Lock,
+  LogIn,
   Mic,
   Newspaper,
   RefreshCw,
@@ -15,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PERSONAS, createCustomPersona } from '../data/personas';
-import { friendlyError, generateNewspaper, interviewReply, MissingApiKeyError } from '../services/geminiService';
+import { friendlyError, generateNewspaper, interviewReply } from '../services/geminiService';
 import { fetchPersonaWikiImages } from '../services/wikipediaService';
 import type { ChatMessage, Persona } from '../types';
 import { uid } from '../utils/helpers';
@@ -77,9 +79,10 @@ export default function HistoricalInterview() {
     setNewspaper,
     setNewspaperImage,
     setNewspaperImageCredit,
+    user,
+    openAuth,
     sendToAssistant,
     notify,
-    openSettings,
   } = useApp();
 
   const [customName, setCustomName] = useState('');
@@ -128,6 +131,19 @@ export default function HistoricalInterview() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, replying]);
 
+  // Oturum kapatılırsa üyelere özel gazete görünümünden veya özel kişilik söyleşisinden çık
+  useEffect(() => {
+    if (!user) {
+      if (persona?.isCustom) {
+        setPersona(null);
+        setMessages([]);
+        setView('select');
+      } else if (view === 'newspaper') {
+        setView('studio');
+      }
+    }
+  }, [user, persona, view, setPersona, setMessages, setView]);
+
   const startWith = (p: Persona) => {
     if (persona && persona.id !== p.id && userCount > 0) {
       const ok = window.confirm(`${persona.name} ile yaptığınız röportaj silinecek. Devam edilsin mi?`);
@@ -145,6 +161,11 @@ export default function HistoricalInterview() {
   };
 
   const addCustom = () => {
+    if (!user) {
+      notify('Özel tarihi kişilik eklemek için lütfen giriş yapın veya kayıt olun.', 'info');
+      openAuth('login');
+      return;
+    }
     if (customName.trim().length < 2) return;
     startWith(createCustomPersona(customName, customInfo));
     setCustomName('');
@@ -160,7 +181,6 @@ export default function HistoricalInterview() {
       setMessages((prev) => [...prev, { id: uid(), role: 'model', text: reply }]);
     } catch (err) {
       setChatError(friendlyError(err));
-      if (err instanceof MissingApiKeyError) openSettings();
     } finally {
       setReplying(false);
     }
@@ -193,6 +213,11 @@ export default function HistoricalInterview() {
 
   const pressNewspaper = async () => {
     if (!persona || !canPress) return;
+    if (!user) {
+      notify('Röportajı gazetede baskıya vermek ve indirmek için lütfen giriş yapın veya kayıt olun.', 'info');
+      openAuth('login');
+      return;
+    }
     setPressing(true);
     try {
       const data = await generateNewspaper(persona, messages);
@@ -201,7 +226,6 @@ export default function HistoricalInterview() {
       notify('Gazete eki hazırlandı!', 'success');
     } catch (err) {
       notify(friendlyError(err), 'error');
-      if (err instanceof MissingApiKeyError) openSettings();
     } finally {
       setPressing(false);
     }
@@ -214,7 +238,7 @@ export default function HistoricalInterview() {
         {STAGES.map((s, i) => {
           const active = stage === s.n;
           const done = stage > s.n;
-          const clickable = s.n === 1 || (s.n === 2 && persona) || (s.n === 3 && newspaper);
+          const clickable = s.n === 1 || (s.n === 2 && persona) || (s.n === 3 && Boolean(newspaper && user));
           return (
             <div key={s.n} className="flex items-center gap-2">
               <button
@@ -278,35 +302,61 @@ export default function HistoricalInterview() {
               </button>
             ))}
 
-            {/* Özel tarihi kişilik */}
-            <div className="rounded-2xl border border-dashed border-stone-700 bg-stone-900/30 p-4">
-              <div className="mb-3 flex items-center gap-2">
-                <div className="grid h-11 w-11 place-items-center rounded-full bg-stone-800 ring-1 ring-stone-700">
-                  <UserPlus className="h-5 w-5 text-amber-400" />
+            {/* Özel tarihi kişilik — yalnızca giriş yapan üyelere açık */}
+            {user ? (
+              <div className="rounded-2xl border border-dashed border-stone-700 bg-stone-900/30 p-4">
+                <div className="mb-3 flex items-center gap-2">
+                  <div className="grid h-11 w-11 place-items-center rounded-full bg-stone-800 ring-1 ring-stone-700">
+                    <UserPlus className="h-5 w-5 text-amber-400" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-base font-semibold text-stone-50">Özel Tarihi Kişilik Ekle</h3>
+                    <p className="text-xs text-stone-500">Wikipedia görseli otomatik bulunur</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-display text-base font-semibold text-stone-50">Özel Tarihi Kişilik Ekle</h3>
-                  <p className="text-xs text-stone-500">Wikipedia görseli otomatik bulunur</p>
-                </div>
+                <input
+                  className="field mb-2"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addCustom()}
+                  placeholder="Örn: Piri Reis, Sabiha Gökçen, Yunus Emre"
+                />
+                <input
+                  className="field mb-3"
+                  value={customInfo}
+                  onChange={(e) => setCustomInfo(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addCustom()}
+                  placeholder="Kısa bilgi (isteğe bağlı): Osmanlı denizcisi, 16. yy"
+                />
+                <button onClick={addCustom} disabled={customName.trim().length < 2} className="btn-primary w-full">
+                  <Mic className="h-4 w-4" /> Röportaja Başla
+                </button>
               </div>
-              <input
-                className="field mb-2"
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-                placeholder="Örn: Piri Reis, Sabiha Gökçen, Yunus Emre"
-              />
-              <input
-                className="field mb-3"
-                value={customInfo}
-                onChange={(e) => setCustomInfo(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-                placeholder="Kısa bilgi (isteğe bağlı): Osmanlı denizcisi, 16. yy"
-              />
-              <button onClick={addCustom} disabled={customName.trim().length < 2} className="btn-primary w-full">
-                <Mic className="h-4 w-4" /> Röportaja Başla
-              </button>
-            </div>
+            ) : (
+              <div className="flex flex-col justify-between rounded-2xl border border-dashed border-amber-500/30 bg-stone-900/40 p-4">
+                <div>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-amber-500/10 ring-1 ring-amber-500/30">
+                        <Lock className="h-5 w-5 text-amber-400" />
+                      </div>
+                      <div>
+                        <h3 className="font-display text-base font-semibold text-stone-50">Özel Tarihi Kişilik Ekle</h3>
+                        <span className="inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                          Üyelere Özel
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs leading-relaxed text-stone-400">
+                    Hazır isimler dışında dilediğiniz tarihi şahsiyeti ekleyip özel söyleşi başlatmak için giriş yapın veya ücretsiz kayıt olun.
+                  </p>
+                </div>
+                <button onClick={() => openAuth('login')} className="btn-primary mt-4 w-full">
+                  <LogIn className="h-4 w-4" /> Giriş Yap / Kayıt Ol
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -427,7 +477,7 @@ export default function HistoricalInterview() {
                 {userCount === 0 ? 'En az bir soru sorduktan sonra gazete baskısı oluşturabilirsiniz.' : `${userCount} soru soruldu.`}
               </p>
               <div className="flex gap-2">
-                {newspaper && (
+                {newspaper && user && (
                   <button onClick={() => setView('newspaper')} className="btn-ghost text-xs">
                     <ArrowLeft className="h-3.5 w-3.5 rotate-180" /> Gazeteyi Gör
                   </button>
@@ -435,10 +485,17 @@ export default function HistoricalInterview() {
                 <button
                   onClick={pressNewspaper}
                   disabled={!canPress}
+                  title={!user ? 'Gazete baskısı oluşturmak için giriş yapın' : undefined}
                   className="btn bg-[#faf7f0] font-display font-semibold text-stone-900 shadow-lg hover:bg-[#efe9dc]"
                 >
-                  {pressing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Newspaper className="h-4 w-4" />}
-                  {pressing ? 'Sayfa hazırlanıyor…' : newspaper ? 'Yeniden Bas' : 'Gazete Baskısı Oluştur'}
+                  {pressing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : !user ? (
+                    <Lock className="h-4 w-4 text-amber-700" />
+                  ) : (
+                    <Newspaper className="h-4 w-4" />
+                  )}
+                  {pressing ? 'Sayfa hazırlanıyor…' : newspaper && user ? 'Yeniden Bas' : 'Gazete Baskısı Oluştur'}
                 </button>
               </div>
             </div>
@@ -446,8 +503,8 @@ export default function HistoricalInterview() {
         </div>
       )}
 
-      {/* ------------------------- 3. AŞAMA: GAZETE ------------------------- */}
-      {view === 'newspaper' && persona && newspaper && (
+      {/* ------------------------- 3. AŞAMA: GAZETE (ÜYELERE ÖZEL) ------------------------- */}
+      {view === 'newspaper' && persona && newspaper && user && (
         <NewspaperPreview onBack={() => setView('studio')} onRegenerate={pressNewspaper} regenerating={pressing} />
       )}
     </div>

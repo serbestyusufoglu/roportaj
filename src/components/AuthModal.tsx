@@ -1,34 +1,22 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
   Lock,
   LogIn,
   Mail,
-  Settings2,
-  Trash2,
   User as UserIcon,
   UserPlus,
   X,
 } from 'lucide-react';
 import { useApp, type AuthTab } from '../context/AppContext';
 import {
-  FirebaseNotConfiguredError,
-  clearStoredFirebaseConfig,
   friendlyAuthError,
-  getEnvFirebaseConfig,
-  getStoredFirebaseConfig,
   loginWithEmail,
-  parseFirebaseConfigSnippet,
   registerWithEmail,
   resetUserPassword,
-  saveFirebaseConfig,
   signInWithGoogle,
 } from '../services/authService';
 
@@ -56,7 +44,7 @@ function GoogleLogo() {
 }
 
 export default function AuthModal() {
-  const { authOpen, authTab, closeAuth, firebaseReady, refreshFirebaseReady, notify } = useApp();
+  const { authOpen, authTab, closeAuth, firebaseReady, notify } = useApp();
   const [tab, setTab] = useState<AuthTab>(authTab);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -65,17 +53,12 @@ export default function AuthModal() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showConfig, setShowConfig] = useState(false);
-  const [configInput, setConfigInput] = useState('');
 
   useEffect(() => {
     if (authOpen) {
       setTab(authTab);
       setError(null);
       setPassword('');
-      const stored = getStoredFirebaseConfig();
-      setConfigInput(stored ? JSON.stringify(stored, null, 2) : '');
-      setShowConfig(false);
     }
   }, [authOpen, authTab]);
 
@@ -97,9 +80,6 @@ export default function AuthModal() {
       closeAuth();
     } catch (err) {
       setError(friendlyAuthError(err));
-      if (err instanceof FirebaseNotConfiguredError) {
-        setShowConfig(true);
-      }
     } finally {
       setGoogleLoading(false);
     }
@@ -131,10 +111,6 @@ export default function AuthModal() {
       setError('Şifre sıfırlama bağlantısı için önce e-posta adresinizi yazın.');
       return;
     }
-    if (!firebaseReady) {
-      setError('Şifre sıfırlama e-postası için Firebase bağlantısı gereklidir.');
-      return;
-    }
     setError(null);
     try {
       await resetUserPassword(email);
@@ -143,31 +119,6 @@ export default function AuthModal() {
       setError(friendlyAuthError(err));
     }
   };
-
-  const handleSaveFirebaseConfig = async () => {
-    const parsed = parseFirebaseConfigSnippet(configInput);
-    if (!parsed) {
-      setError(
-        'Geçerli bir Firebase Web yapılandırması bulunamadı. Firebase Console\'daki "const firebaseConfig = { ... }" kodunu olduğu gibi yapıştırın.',
-      );
-      return;
-    }
-    await saveFirebaseConfig(parsed);
-    refreshFirebaseReady();
-    setError(null);
-    setShowConfig(false);
-    notify('Firebase bağlantısı kaydedildi! Artık Google ile giriş yapabilirsiniz.', 'success');
-  };
-
-  const handleClearFirebaseConfig = async () => {
-    await clearStoredFirebaseConfig();
-    setConfigInput('');
-    refreshFirebaseReady();
-    notify('Kayıtlı Firebase yapılandırması kaldırıldı.', 'info');
-  };
-
-  const hostname = typeof window !== 'undefined' ? window.location.hostname : 'roportaj-zeta.vercel.app';
-  const hasEnvFb = Boolean(getEnvFirebaseConfig());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -182,8 +133,8 @@ export default function AuthModal() {
               <h2 className="font-display text-2xl font-bold text-stone-50">
                 {tab === 'login' ? 'Giriş Yap' : 'Yeni Hesap Oluştur'}
               </h2>
-              <p className="mt-1 text-xs text-stone-400">
-                Hikâyelerinizi ve gazete eklerinizi kişisel arşivinizde saklayın.
+              <p className="mt-1 text-xs leading-relaxed text-stone-400">
+                Özel tarihi kişiliklerle söyleşi yapmak, gazete baskısı almak ve eserlerinizi dışa aktarmak için giriş yapın.
               </p>
             </div>
             <button
@@ -334,97 +285,6 @@ export default function AuthModal() {
               <span>{tab === 'login' ? 'Giriş Yap' : 'Kayıt Ol'}</span>
             </button>
           </form>
-
-          {/* Firebase / Google OAuth Bağlantı Durumu & Ayar Çekmecesi */}
-          <div className="mt-5 border-t border-stone-800 pt-4">
-            <button
-              type="button"
-              onClick={() => setShowConfig((v) => !v)}
-              className="flex w-full items-center justify-between text-xs text-stone-400 hover:text-stone-200"
-            >
-              <span className="flex items-center gap-2">
-                <Settings2 className="h-3.5 w-3.5 text-amber-400" />
-                <span>Google / Firebase Bağlantısı</span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                    firebaseReady
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-amber-500/15 text-amber-300'
-                  }`}
-                >
-                  {firebaseReady ? (
-                    <>
-                      <CheckCircle2 className="h-2.5 w-2.5" /> Aktif
-                    </>
-                  ) : (
-                    'Yapılandır'
-                  )}
-                </span>
-              </span>
-              {showConfig ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </button>
-
-            {showConfig && (
-              <div className="mt-3 animate-fade-in space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/70 p-3.5 text-xs text-stone-300">
-                <p className="leading-relaxed text-stone-400">
-                  {hasEnvFb
-                    ? 'Sunucuda tanımlı Firebase bağlantısı aktif. İsterseniz aşağıya farklı bir Firebase Web yapılandırması yapıştırabilirsiniz.'
-                    : 'Google ile giriş penceresini etkinleştirmek için Firebase Console → Project Settings → Your apps (Web) bölümündeki "firebaseConfig" kodunu aşağıya yapıştırın:'}
-                </p>
-
-                <ol className="list-decimal space-y-1 pl-4 text-[11px] text-stone-400">
-                  <li>
-                    <a
-                      href="https://console.firebase.google.com/"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-amber-400 hover:underline"
-                    >
-                      Firebase Console <ExternalLink className="h-3 w-3" />
-                    </a>{' '}
-                    üzerinde <strong>Authentication → Sign-in method</strong> içinden <strong>Google</strong> ve{' '}
-                    <strong>Email/Password</strong> sağlayıcılarını açın.
-                  </li>
-                  <li>
-                    <strong>Authentication → Settings → Authorized domains</strong> listesine{' '}
-                    <code className="rounded bg-stone-800 px-1 text-amber-200">{hostname}</code> adresini ekleyin.
-                  </li>
-                  <li>Web uygulaması <code>firebaseConfig</code> kodunu aşağıya yapıştırıp kaydedin.</li>
-                </ol>
-
-                <textarea
-                  rows={5}
-                  value={configInput}
-                  onChange={(e) => setConfigInput(e.target.value)}
-                  placeholder={`const firebaseConfig = {\n  apiKey: "AIza...",\n  authDomain: "proje.firebaseapp.com",\n  projectId: "proje",\n  appId: "1:123:web:abc"\n};`}
-                  spellCheck={false}
-                  className="field font-mono text-[11px]"
-                />
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  {getStoredFirebaseConfig() ? (
-                    <button
-                      type="button"
-                      onClick={handleClearFirebaseConfig}
-                      className="btn px-2.5 py-1.5 text-xs text-red-300 hover:bg-red-500/10"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" /> Kaldır
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSaveFirebaseConfig}
-                    disabled={!configInput.trim()}
-                    className="btn-primary px-3 py-1.5 text-xs"
-                  >
-                    Firebase Bağlantısını Kaydet
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
     </div>

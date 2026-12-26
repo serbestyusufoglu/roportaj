@@ -23,7 +23,6 @@ import {
   friendlyError,
   generateImage,
   type ImagePromptKind,
-  MissingApiKeyError,
 } from '../services/geminiService';
 import type { AssistantMode, GeneratedImage, ImageAspect } from '../types';
 import { copyToClipboard, downloadImage, slugify, uid } from '../utils/helpers';
@@ -72,7 +71,6 @@ export default function RightAiAssistant() {
     assistantRequest,
     clearAssistantRequest,
     notify,
-    openSettings,
   } = useApp();
 
   const [mode, setMode] = useState<AssistantMode>('text');
@@ -284,13 +282,12 @@ export default function RightAiAssistant() {
             isError: true,
           },
         ]);
-        if (err instanceof MissingApiKeyError) openSettings();
       } finally {
         setLoading(false);
         setLoadingHint('');
       }
     },
-    [input, loading, mode, activeTab, story, persona, runImageFlow, messages, contextInfo, openSettings],
+    [input, loading, mode, activeTab, story, persona, runImageFlow, messages, contextInfo],
   );
 
   // Sol panelden gelen tek tık komutlarını ("Bu hikâyeye kapak görseli çiz" vb.) yakala

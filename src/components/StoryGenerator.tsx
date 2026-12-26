@@ -11,9 +11,11 @@ import {
   FileText,
   Landmark,
   Loader2,
+  Lock,
   MapPin,
   MessageSquareText,
   Paintbrush,
+  Printer,
   Rocket,
   Search,
   Shuffle,
@@ -25,10 +27,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { friendlyError, generateStory, MissingApiKeyError } from '../services/geminiService';
+import { friendlyError, generateStory } from '../services/geminiService';
 import { EMPTY_STORY_INPUT, GENRE_DESCRIPTIONS, GENRE_LABELS, LENGTH_LABELS, STORY_SAMPLES } from '../data/story';
 import type { Story, StoryGenre, StoryInput, StoryLength } from '../types';
-import { copyToClipboard, downloadElementAsPdf, downloadText, slugify, uid } from '../utils/helpers';
+import { copyToClipboard, downloadElementAsPdf, downloadText, printElement, slugify, uid } from '../utils/helpers';
 
 const GENRE_ICONS: Record<StoryGenre, typeof Sparkles> = {
   masalsi: Sparkles,
@@ -73,12 +75,19 @@ function Ornament({ className = '' }: { className?: string }) {
 }
 
 export default function StoryGenerator() {
-  const { storyInput, setStoryInput, story, setStory, saveCurrentStoryToArchive, sendToAssistant, notify, openSettings } = useApp();
+  const { storyInput, setStoryInput, story, setStory, user, openAuth, saveCurrentStoryToArchive, sendToAssistant, notify } = useApp();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
   const pageRef = useRef<HTMLDivElement>(null);
+
+  const requireMember = (actionName: string): boolean => {
+    if (user) return true;
+    notify(`Hikâyeyi ${actionName} işlemi giriş yapan üyelere özeldir. Lütfen giriş yapın veya kayıt olun.`, 'info');
+    openAuth('login');
+    return false;
+  };
 
   const update = <K extends keyof StoryInput>(key: K, value: StoryInput[K]) =>
     setStoryInput((prev) => ({ ...prev, [key]: value }));
@@ -100,14 +109,13 @@ export default function StoryGenerator() {
       notify('Hikâyeniz hazır!', 'success');
     } catch (err) {
       setError(friendlyError(err));
-      if (err instanceof MissingApiKeyError) openSettings();
     } finally {
       setLoading(false);
     }
   };
 
   const handleCopy = async () => {
-    if (!story) return;
+    if (!story || !requireMember('kopyalama')) return;
     const ok = await copyToClipboard(storyToPlainText(story));
     if (ok) {
       setCopied(true);
@@ -115,8 +123,13 @@ export default function StoryGenerator() {
     } else notify('Kopyalanamadı.', 'error');
   };
 
+  const handleTxt = () => {
+    if (!story || !requireMember('TXT olarak dışa aktarma')) return;
+    downloadText(storyToPlainText(story), `${slugify(story.title)}.txt`);
+  };
+
   const handlePdf = async () => {
-    if (!story || !pageRef.current) return;
+    if (!story || !pageRef.current || !requireMember('PDF olarak dışa aktarma')) return;
     setPdfLoading(true);
     try {
       await downloadElementAsPdf(pageRef.current, `${slugify(story.title)}.pdf`);
@@ -127,6 +140,11 @@ export default function StoryGenerator() {
     } finally {
       setPdfLoading(false);
     }
+  };
+
+  const handlePrint = () => {
+    if (!story || !pageRef.current || !requireMember('yazdırma (basma)')) return;
+    printElement(pageRef.current, story.title);
   };
 
   return (
@@ -255,18 +273,38 @@ export default function StoryGenerator() {
       <div className="min-w-0">
         {story && !loading && (
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button onClick={handleCopy} className="btn-ghost">
-              {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Clipboard className="h-4 w-4" />}
+            <button onClick={handleCopy} className="btn-ghost" title={!user ? 'Üyelere özel — Giriş yapın' : undefined}>
+              {!user ? (
+                <Lock className="h-3.5 w-3.5 text-amber-400" />
+              ) : copied ? (
+                <Check className="h-4 w-4 text-emerald-400" />
+              ) : (
+                <Clipboard className="h-4 w-4" />
+              )}
               {copied ? 'Kopyalandı' : 'Kopyala'}
             </button>
-            <button onClick={() => downloadText(storyToPlainText(story), `${slugify(story.title)}.txt`)} className="btn-ghost">
-              <FileText className="h-4 w-4" /> TXT
+            <button onClick={handleTxt} className="btn-ghost" title={!user ? 'Üyelere özel — Giriş yapın' : undefined}>
+              {!user ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <FileText className="h-4 w-4" />} TXT
             </button>
-            <button onClick={handlePdf} disabled={pdfLoading} className="btn-ghost">
-              {pdfLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />} PDF
+            <button onClick={handlePdf} disabled={pdfLoading} className="btn-ghost" title={!user ? 'Üyelere özel — Giriş yapın' : undefined}>
+              {pdfLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : !user ? (
+                <Lock className="h-3.5 w-3.5 text-amber-400" />
+              ) : (
+                <FileDown className="h-4 w-4" />
+              )}{' '}
+              PDF
             </button>
-            <button onClick={() => void saveCurrentStoryToArchive()} className="btn-ghost text-amber-200 hover:border-amber-500/50">
-              <BookmarkPlus className="h-4 w-4 text-amber-400" /> Arşivime Kaydet
+            <button onClick={handlePrint} className="btn-ghost" title={!user ? 'Üyelere özel — Giriş yapın' : undefined}>
+              {!user ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <Printer className="h-4 w-4" />} Yazdır
+            </button>
+            <button
+              onClick={() => void saveCurrentStoryToArchive()}
+              className="btn-ghost text-amber-200 hover:border-amber-500/50"
+              title={!user ? 'Üyelere özel — Giriş yapın' : undefined}
+            >
+              {!user ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <BookmarkPlus className="h-4 w-4 text-amber-400" />} Arşivime Kaydet
             </button>
             <div className="flex-1" />
             <button

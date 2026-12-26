@@ -1,7 +1,6 @@
 import { BookOpen, Newspaper } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import Header from './components/Header';
-import ApiSettingsModal from './components/ApiSettingsModal';
 import AuthModal from './components/AuthModal';
 import UserArchiveModal from './components/UserArchiveModal';
 import Toasts from './components/Toasts';
@@ -75,7 +74,6 @@ function Shell() {
         Zaman Kalemi · Google Gemini &amp; Wikimedia açık arşiviyle güçlendirilmiştir · Yapay zekâ çıktıları hata içerebilir.
       </footer>
 
-      <ApiSettingsModal />
       <AuthModal />
       <UserArchiveModal />
       <Toasts />

@@ -76,6 +76,8 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     newspaperImageCredit,
     setNewspaperImageCredit,
     saveCurrentNewspaperToArchive,
+    user,
+    openAuth,
     persona,
     notify,
   } = useApp();
@@ -174,6 +176,11 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
   const suggestedNames = getSuggestedNames(persona, newspaper.newspaperName);
 
   const handlePng = async () => {
+    if (!user) {
+      notify('Gazeteyi indirmek için lütfen giriş yapın.', 'info');
+      openAuth('login');
+      return;
+    }
     if (!areaRef.current) return;
     setDownloading(true);
     try {
@@ -192,6 +199,11 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
   };
 
   const handlePrint = () => {
+    if (!user) {
+      notify('Gazeteyi yazdırmak için lütfen giriş yapın.', 'info');
+      openAuth('login');
+      return;
+    }
     if (areaRef.current) printElement(areaRef.current, newspaper.newspaperName);
   };
 
