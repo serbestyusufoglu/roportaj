@@ -1,8 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type {
   ChatMessage,
-  GeneratedImage,
-  ImageAspect,
   NewspaperData,
   Persona,
   StoryInput,
@@ -15,8 +13,6 @@ import type {
 
 export const TEXT_MODEL = 'gemini-helium';
 export const FALLBACK_TEXT_MODEL = 'gemini-3.5-flash-lite';
-export const IMAGE_MODEL = 'gemini-nano-banana-2.1';
-export const FALLBACK_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
 export const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const FALLBACK_TTS_MODEL = 'gemini-3.8-flash-tts';
 
@@ -560,144 +556,7 @@ ${truncate(context, 12000)}
 }
 
 /* -------------------------------------------------------------------------- */
-/*                         5) Görsel promptu & üretim                         */
-/* -------------------------------------------------------------------------- */
-
-export type ImagePromptKind = 'story-cover' | 'newspaper' | 'free';
-
-const STYLE_SUFFIX: Record<ImagePromptKind, string> = {
-  'story-cover':
-    'cinematic book cover illustration, painterly digital art, rich atmospheric lighting, highly detailed, no text, no letters',
-  newspaper:
-    'editorial historical portrait illustration, warm archival magazine photography aesthetic, dignified natural lighting, fine detail, clean composition, no text, no letters',
-  free: 'highly detailed, beautiful composition, professional illustration, no text',
-};
-
-/** Türkçe içerikten (hikâye / haber / serbest istek) İngilizce, zengin bir görsel promptu üretir. */
-export async function buildImagePrompt(description: string, kind: ImagePromptKind): Promise<string> {
-  const fallback = `${truncate(description.replace(/\s+/g, ' '), 350)}, ${STYLE_SUFFIX[kind]}`;
-  if (!hasApiKey()) return fallback;
-  try {
-    const ai = getClient();
-    const interaction = await runWithModelFallback((model) =>
-      ai.interactions.create({
-        model,
-        input: `Aşağıdaki Türkçe içerikten tek, güçlü ve görsel olarak etkileyici bir sahne seç. Bu sahne için İngilizce, 50-80 kelimelik, ayrıntılı bir görsel üretim promptu yaz. Karakterlerin görünüşünü, mekânı, ışığı ve atmosferi tarif et. Görselde yazı/harf olmamalı. Sonuna şu stili ekle: "${STYLE_SUFFIX[kind]}". Yalnızca promptu döndür, açıklama yazma.
-
-İÇERİK:
-"""
-${truncate(description, 6000)}
-"""`,
-        store: false,
-        generation_config: { thinking_level: 'minimal' },
-      }),
-    );
-    const text = extractInteractionText(interaction).replace(/^["']|["']$/g, '');
-    return text || fallback;
-  } catch (error) {
-    console.warn('[Zaman Kalemi] Görsel promptu oluşturulamadı, basit prompt kullanılıyor.', error);
-    return fallback;
-  }
-}
-
-const ASPECT_RATIO: Record<ImageAspect, '16:9' | '3:4' | '1:1'> = {
-  landscape: '16:9',
-  portrait: '3:4',
-  square: '1:1',
-};
-
-const POLLINATIONS_SIZE: Record<ImageAspect, [number, number]> = {
-  landscape: [1280, 720],
-  portrait: [768, 1024],
-  square: [1024, 1024],
-};
-
-async function generateWithNanoBanana(
-  model: string,
-  source: GeneratedImage['source'],
-  prompt: string,
-  aspect: ImageAspect,
-): Promise<GeneratedImage> {
-  const ai = getClient();
-  const interaction = await ai.interactions.create({
-    model,
-    input: prompt,
-    store: false,
-    response_modalities: ['text', 'image'],
-    generation_config: { thinking_level: 'minimal' },
-    response_format: {
-      type: 'image',
-      aspect_ratio: ASPECT_RATIO[aspect],
-    },
-  });
-
-  if (interaction.output_image?.data) {
-    const mime = interaction.output_image.mime_type || 'image/png';
-    return { url: `data:${mime};base64,${interaction.output_image.data}`, source, prompt };
-  }
-
-  for (const rawStep of interaction.steps ?? []) {
-    const step = rawStep as { type?: string; content?: { type?: string; data?: string; mime_type?: string }[] };
-    if (step.type !== 'model_output') continue;
-    for (const item of step.content ?? []) {
-      if (item.type === 'image' && item.data) {
-        const mime = item.mime_type || 'image/png';
-        return { url: `data:${mime};base64,${item.data}`, source, prompt };
-      }
-    }
-  }
-
-  throw new Error(`${model} görsel döndürmedi`);
-}
-
-export function pollinationsUrl(prompt: string, aspect: ImageAspect): string {
-  const [w, h] = POLLINATIONS_SIZE[aspect];
-  const seed = Math.floor(Math.random() * 1_000_000);
-  const safePrompt = encodeURIComponent(truncate(prompt.replace(/\s+/g, ' '), 700));
-  return `https://image.pollinations.ai/prompt/${safePrompt}?width=${w}&height=${h}&seed=${seed}&nologo=true&model=flux`;
-}
-
-function preload(url: string, timeoutMs = 60000): Promise<void> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    const timer = setTimeout(resolve, timeoutMs);
-    img.onload = img.onerror = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    img.src = url;
-  });
-}
-
-async function generateWithPollinations(prompt: string, aspect: ImageAspect): Promise<GeneratedImage> {
-  const url = pollinationsUrl(prompt, aspect);
-  await preload(url);
-  return { url, source: 'pollinations', prompt };
-}
-
-/**
- * Görsel üretim zinciri:
- *  1) gemini-nano-banana-2.1  →  2) gemini-3.1-flash-lite-image  →  3) pollinations.ai (anahtarsız, ücretsiz)
- * Bu sayede API anahtarı yoksa ya da görsel modeline yetkisi yoksa uygulama asla hata vermez.
- */
-export async function generateImage(prompt: string, aspect: ImageAspect = 'landscape'): Promise<GeneratedImage> {
-  if (hasApiKey()) {
-    try {
-      return await generateWithNanoBanana(IMAGE_MODEL, 'gemini', prompt, aspect);
-    } catch (error) {
-      console.warn(`[Zaman Kalemi] ${IMAGE_MODEL} kullanılamadı, ${FALLBACK_IMAGE_MODEL} deneniyor.`, error);
-    }
-    try {
-      return await generateWithNanoBanana(FALLBACK_IMAGE_MODEL, 'imagen', prompt, aspect);
-    } catch (error) {
-      console.warn('[Zaman Kalemi] Gemini görsel modelleri kullanılamadı, ücretsiz Pollinations servisine geçiliyor.', error);
-    }
-  }
-  return generateWithPollinations(prompt, aspect);
-}
-
-/* -------------------------------------------------------------------------- */
-/*                       6) Hikâye Seslendirme (Gemini TTS)                   */
+/*                       5) Hikâye Seslendirme (Gemini TTS)                   */
 /* -------------------------------------------------------------------------- */
 
 const GENRE_VOICE_STYLE: Record<StoryInput['genre'], string> = {

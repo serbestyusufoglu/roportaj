@@ -89,7 +89,7 @@ function Shell() {
       </div>
 
       <footer className="mx-auto max-w-[1440px] px-6 pb-8 pt-2 text-center text-xs text-stone-600">
-        Zaman Kalemi · Google Gemini &amp; Wikimedia açık arşiviyle güçlendirilmiştir · Yapay zekâ çıktıları hata içerebilir.
+        Zaman Kalemi · Yapay zekâ çıktıları hata içerebilir.
       </footer>
 
       <AuthModal />
