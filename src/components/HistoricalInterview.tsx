@@ -12,11 +12,12 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Shuffle,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PERSONAS, createCustomPersona } from '../data/personas';
+import { createCustomPersona, pickRandomPersonas } from '../data/personas';
 import { friendlyError, generateNewspaper, interviewReply } from '../services/geminiService';
 import { fetchPersonaWikiImages } from '../services/wikipediaService';
 import type { ChatMessage, Persona } from '../types';
@@ -91,6 +92,7 @@ export default function HistoricalInterview() {
   const [replying, setReplying] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [pressing, setPressing] = useState(false);
+  const [visiblePersonas, setVisiblePersonas] = useState<Persona[]>(() => pickRandomPersonas(7));
   const [portraits, setPortraits] = useState<Record<string, string>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -98,10 +100,16 @@ export default function HistoricalInterview() {
   const canPress = userCount >= 1 && messages[messages.length - 1]?.role === 'model' && !replying && !pressing;
   const stage = view === 'select' || !persona ? 1 : view === 'studio' ? 2 : 3;
 
-  // Hazır tarihi şahsiyetlerin orijinal Vikipedi portrelerini arka planda yükle
+  const shuffleVisiblePersonas = () => {
+    const prevIds = new Set(visiblePersonas.map((p) => p.id));
+    setVisiblePersonas(pickRandomPersonas(7, prevIds));
+  };
+
+  // Ekranda gösterilen 7 konuğun orijinal Vikipedi portrelerini arka planda yükle
   useEffect(() => {
     let cancelled = false;
-    PERSONAS.forEach((p) => {
+    visiblePersonas.forEach((p) => {
+      if (portraits[p.id]) return;
       fetchPersonaWikiImages(p).then((imgs) => {
         if (!cancelled && imgs[0]?.thumbUrl) {
           setPortraits((prev) => (prev[p.id] ? prev : { ...prev, [p.id]: imgs[0].thumbUrl }));
@@ -111,7 +119,8 @@ export default function HistoricalInterview() {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visiblePersonas]);
 
   // Özel eklenen tarihi şahsiyetin Vikipedi portresini de getir
   useEffect(() => {
@@ -270,15 +279,20 @@ export default function HistoricalInterview() {
       {/* ------------------------- 1. AŞAMA: KİŞİLİK SEÇİMİ ------------------------- */}
       {(view === 'select' || !persona) && (
         <div className="animate-fade-in space-y-5">
-          <div>
-            <h2 className="font-display text-2xl font-semibold text-stone-50">Kiminle söyleşmek istersiniz?</h2>
-            <p className="mt-1 text-sm text-stone-400">
-              Bir tarihi şahsiyet seçin; söyleşi sonunda orijinal Wikipedia / Wikimedia arşiv görselleriyle özel gazete eki oluşturun.
-            </p>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl font-semibold text-stone-50">Kiminle söyleşmek istersiniz?</h2>
+              <p className="mt-1 text-sm text-stone-400">
+                Her yenilemede 56 isimlik arşivden rastgele 7 konuk listelenir; söyleşi sonunda orijinal Wikipedia görselleriyle özel gazete eki oluşturabilirsiniz.
+              </p>
+            </div>
+            <button onClick={shuffleVisiblePersonas} className="btn-ghost shrink-0 text-xs">
+              <Shuffle className="h-3.5 w-3.5 text-amber-400" /> Yeni 7 İsim Getir
+            </button>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-            {PERSONAS.map((p) => (
+            {visiblePersonas.map((p) => (
               <button
                 key={p.id}
                 onClick={() => startWith(p)}
