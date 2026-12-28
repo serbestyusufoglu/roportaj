@@ -8,20 +8,16 @@ import type {
 } from '../types';
 
 /* -------------------------------------------------------------------------- */
-/*                     Güncel Gemini Modelleri (Interactions)                 */
+/*                  EVREN LLM API (/api/llm) + TTS Ayarları                   */
 /* -------------------------------------------------------------------------- */
 
-export const TEXT_MODEL = 'gemini-helium';
-export const FALLBACK_TEXT_MODEL = 'gemini-3.5-flash-lite';
 export const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const FALLBACK_TTS_MODEL = 'gemini-3.8-flash-tts';
-
-const TEXT_MODELS = [TEXT_MODEL, FALLBACK_TEXT_MODEL] as const;
 
 const STORAGE_KEY = 'zaman-kalemi:gemini-api-key';
 
 /* -------------------------------------------------------------------------- */
-/*                           API anahtarı yönetimi                            */
+/*                           API anahtarı yardımcıları                        */
 /* -------------------------------------------------------------------------- */
 
 export class MissingApiKeyError extends Error {
@@ -31,10 +27,6 @@ export class MissingApiKeyError extends Error {
   }
 }
 
-/**
- * Yapıştırılan anahtardaki tırnakları, boşlukları veya yanlışlıkla eklenen
- * "VITE_GEMINI_API_KEY=" ön ekini temizler.
- */
 export function sanitizeApiKey(raw: string): string {
   let cleaned = (raw || '').trim();
   cleaned = cleaned.replace(/^["'`]+|["'`]+$/g, '').trim();
@@ -57,7 +49,7 @@ export function saveApiKey(key: string): void {
   try {
     localStorage.setItem(STORAGE_KEY, sanitizeApiKey(key));
   } catch {
-    /* localStorage erişilemezse sessizce geç */
+    /* yok say */
   }
 }
 
@@ -73,7 +65,6 @@ export function getEnvApiKey(): string {
   return sanitizeApiKey(import.meta.env.VITE_GEMINI_API_KEY || '');
 }
 
-/** Önce kullanıcının tarayıcıya kaydettiği anahtar, yoksa Vercel/ortam değişkeni. */
 export function getApiKey(): string {
   return getStoredApiKey() || getEnvApiKey();
 }
@@ -82,20 +73,7 @@ export function hasApiKey(): boolean {
   return getApiKey().length > 0;
 }
 
-let clientCache: { key: string; client: GoogleGenAI } | null = null;
 let betaClientCache: { key: string; client: GoogleGenAI } | null = null;
-
-function getClient(explicitKey?: string): GoogleGenAI {
-  const key = explicitKey ? sanitizeApiKey(explicitKey) : getApiKey();
-  if (!key) throw new MissingApiKeyError();
-  if (! /^[\x20-\x7E]+$/.test(key)) {
-    throw new Error('API_KEY_NON_ASCII: API anahtarında geçersiz (Türkçe/özel) karakter bulunuyor.');
-  }
-  if (!clientCache || clientCache.key !== key) {
-    clientCache = { key, client: new GoogleGenAI({ apiKey: key }) };
-  }
-  return clientCache.client;
-}
 
 function getBetaClient(): GoogleGenAI {
   const key = getApiKey();
@@ -110,6 +88,57 @@ function getBetaClient(): GoogleGenAI {
     };
   }
   return betaClientCache.client;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                     Sunucu (/api/llm -> EVREN LLM API)                     */
+/* -------------------------------------------------------------------------- */
+
+interface EvrenMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+async function callEvrenLlm(options: {
+  system: string;
+  messages: { role: 'user' | 'assistant'; content: string }[];
+  jsonMode?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<string> {
+  const payloadMessages: EvrenMessage[] = [
+    { role: 'system', content: options.system },
+    ...options.messages,
+  ];
+
+  const response = await fetch('/api/llm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: payloadMessages,
+      jsonMode: options.jsonMode ?? false,
+      temperature: options.temperature ?? 0.8,
+      maxTokens: options.maxTokens ?? 3200,
+    }),
+  });
+
+  const data = (await response.json().catch(() => null)) as {
+    text?: string;
+    error?: string;
+    code?: string;
+  } | null;
+
+  if (!response.ok) {
+    const errMsg = data?.error || `HTTP ${response.status}`;
+    const err = new Error(errMsg) as Error & { status?: number; code?: string };
+    err.status = response.status;
+    err.code = data?.code;
+    throw err;
+  }
+
+  const text = (data?.text || '').trim();
+  if (!text) throw new Error('Boş yanıt');
+  return text;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -128,48 +157,28 @@ function extractErrorText(error: unknown): string {
 }
 
 export function friendlyError(error: unknown): string {
-  console.error('[Zaman Kalemi Gemini Hatası]', error);
-
-  if (error instanceof MissingApiKeyError) {
-    return 'Yapay zekâ servis yapılandırması bulunamadı. Lütfen daha sonra tekrar deneyin.';
-  }
+  console.error('[Zaman Kalemi AI Hatası]', error);
 
   const raw = extractErrorText(error);
   const msg = raw.toLowerCase();
 
-  if (
-    msg.includes('api_key_non_ascii') ||
-    msg.includes('iso-8859-1') ||
-    msg.includes("failed to execute 'append' on 'headers'") ||
-    msg.includes('api key not valid') ||
-    msg.includes('api_key_invalid') ||
-    msg.includes('invalid api key') ||
-    msg.includes('unauthenticated') ||
-    msg.includes('401') ||
-    msg.includes('leaked')
-  ) {
-    return 'Yapay zekâ servisi kimlik doğrulaması başarısız oldu. Lütfen yöneticiyle iletişime geçin.';
+  if (msg.includes('terms_not_accepted') || msg.includes('kullanım şartlarının')) {
+    return 'EVREN API kullanım şartlarının onaylanması gerekiyor.';
   }
-  if (msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('quota') || msg.includes('rate limit')) {
-    return 'Kullanım kotası yoğunluğu nedeniyle istek bekletildi. Birkaç saniye bekleyip tekrar deneyin.';
+  if (msg.includes('402') || msg.includes('insufficient') || msg.includes('kredi')) {
+    return 'EVREN API hesap kredisi yetersiz görünüyor. Lütfen EVREN panelinden kredi durumunuzu kontrol edin.';
   }
-  if (msg.includes('location is not supported')) {
-    return 'Bulunduğunuz bölge için yapay zekâ servis erişimi kısıtlı görünüyor.';
+  if (msg.includes('401') || msg.includes('unauthenticated') || msg.includes('invalid api key')) {
+    return 'Yapay zekâ servisi kimlik doğrulaması başarısız oldu. Lütfen API anahtarını kontrol edin.';
   }
-  if (msg.includes('403') || msg.includes('permission_denied') || msg.includes('permission')) {
-    return 'Yapay zekâ servisine erişim yetkisi kısıtlanmış görünüyor.';
-  }
-  if (msg.includes('404') || msg.includes('not_found') || msg.includes('not found')) {
-    return 'İstenen yapay zekâ modeli şu an erişilebilir değil.';
+  if (msg.includes('429') || msg.includes('rate limit') || msg.includes('quota')) {
+    return 'Kullanım yoğunluğu nedeniyle istek bekletildi. Birkaç saniye bekleyip tekrar deneyin.';
   }
   if (msg.includes('503') || msg.includes('overloaded') || msg.includes('unavailable')) {
     return 'Yapay zekâ sunucuları şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.';
   }
   if (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed')) {
     return 'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.';
-  }
-  if (msg.includes('safety') || msg.includes('blocked') || msg.includes('prohibited')) {
-    return 'İçerik güvenlik filtrelerine takıldı. Lütfen isteğinizi farklı bir şekilde ifade edin.';
   }
   if (msg.includes('json')) {
     return 'Yapay zekâ yanıtı beklenen biçimde gelmedi. Lütfen tekrar deneyin.';
@@ -178,60 +187,10 @@ export function friendlyError(error: unknown): string {
   return 'İstek tamamlanamadı. Lütfen birkaç saniye sonra tekrar deneyin.';
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function isTransient(error: unknown): boolean {
-  const msg = extractErrorText(error).toLowerCase();
-  return msg.includes('503') || msg.includes('overloaded') || msg.includes('unavailable') || msg.includes('500');
-}
-
-function shouldFallbackModel(error: unknown): boolean {
-  const msg = extractErrorText(error).toLowerCase();
-  if (
-    msg.includes('api key not valid') ||
-    msg.includes('api_key_invalid') ||
-    msg.includes('unauthenticated') ||
-    msg.includes('leaked') ||
-    msg.includes('api_key_non_ascii')
-  ) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Önce birincil modeli (`gemini-helium`), model/kota kaynaklı bir hata alınırsa
- * yedek hızlı modeli (`gemini-3.5-flash-lite`) otomatik dener.
- */
-async function runWithModelFallback<T>(fn: (model: string) => Promise<T>): Promise<T> {
-  let lastError: unknown;
-  for (let i = 0; i < TEXT_MODELS.length; i++) {
-    const model = TEXT_MODELS[i];
-    try {
-      return await fn(model);
-    } catch (error) {
-      lastError = error;
-      if (isTransient(error)) {
-        await sleep(1200);
-        try {
-          return await fn(model);
-        } catch (retryErr) {
-          lastError = retryErr;
-        }
-      }
-      if (i < TEXT_MODELS.length - 1 && shouldFallbackModel(lastError)) {
-        console.warn(`[Zaman Kalemi] ${model} başarısız oldu, ${TEXT_MODELS[i + 1]} deneniyor…`, lastError);
-        continue;
-      }
-      throw lastError;
-    }
-  }
-  throw lastError;
-}
-
 function parseJson<T>(raw: string): T {
   const cleaned = raw
     .trim()
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/```\s*$/i, '')
     .trim();
@@ -244,47 +203,23 @@ function parseJson<T>(raw: string): T {
   }
 }
 
-type StepTurn = {
-  type: 'user_input' | 'model_output';
-  content: [{ type: 'text'; text: string }];
-};
-
-/** Sohbet geçmişini Interactions API `Step[]` biçimine dönüştürür. */
-function buildStepTurns(messages: { role: 'user' | 'model'; text: string }[]): StepTurn[] {
-  const merged: { role: 'user' | 'model'; text: string }[] = [];
+function buildEvrenTurns(messages: { role: 'user' | 'model'; text: string }[]): { role: 'user' | 'assistant'; content: string }[] {
+  const merged: { role: 'user' | 'assistant'; content: string }[] = [];
   for (const m of messages) {
     const text = m.text.trim();
     if (!text) continue;
+    const role: 'user' | 'assistant' = m.role === 'user' ? 'user' : 'assistant';
     const last = merged[merged.length - 1];
-    if (last && last.role === m.role) {
-      last.text += `\n\n${text}`;
+    if (last && last.role === role) {
+      last.content += `\n\n${text}`;
     } else {
-      merged.push({ role: m.role, text });
+      merged.push({ role, content: text });
     }
   }
-  if (merged.length > 0 && merged[0].role === 'model') {
-    merged.unshift({ role: 'user', text: '(Görüşme başlıyor. Lütfen kendini tanıt.)' });
+  if (merged.length > 0 && merged[0].role === 'assistant') {
+    merged.unshift({ role: 'user', content: '(Görüşme başlıyor. Lütfen kendini tanıt.)' });
   }
-  return merged.map((m) => ({
-    type: m.role === 'user' ? 'user_input' : 'model_output',
-    content: [{ type: 'text', text: m.text }],
-  }));
-}
-
-function extractInteractionText(interaction: { output_text?: string | null; steps?: unknown[] }): string {
-  if (interaction.output_text && interaction.output_text.trim()) {
-    return interaction.output_text.trim();
-  }
-  const texts: string[] = [];
-  for (const rawStep of interaction.steps ?? []) {
-    const step = rawStep as { type?: string; content?: { type?: string; text?: string }[] };
-    if (step.type === 'model_output') {
-      for (const item of step.content ?? []) {
-        if (item.type === 'text' && item.text) texts.push(item.text);
-      }
-    }
-  }
-  return texts.join('').trim();
+  return merged;
 }
 
 function truncate(text: string, max: number): string {
@@ -315,7 +250,6 @@ const LENGTH_GUIDE: Record<StoryInput['length'], string> = {
 };
 
 export async function generateStory(input: StoryInput): Promise<StoryResult> {
-  const ai = getClient();
   const prompt = `Aşağıdaki unsurları kullanarak özgün, edebi değeri yüksek bir Türkçe hikâye yaz.
 
 • Kişi / Karakterler: ${input.characters || 'Yazarın seçimine bırakıldı'}
@@ -330,37 +264,21 @@ Yazım ilkeleri:
 - Duyulara hitap eden betimlemeler, canlı diyaloglar ve karakter iç dünyası kullan.
 - Klişelerden kaçın, akılda kalıcı ve özgün bir başlık bul.
 - Türkçe yazım ve noktalama kurallarına (â, î, û dahil) tam uy.
-- Her paragrafı dizinin ayrı bir elemanı olarak ver; paragrafların içinde markdown kullanma.`;
+- Her paragrafı dizinin ayrı bir elemanı olarak ver; paragrafların içinde markdown kullanma.
 
-  const interaction = await runWithModelFallback((model) =>
-    ai.interactions.create({
-      model,
-      input: prompt,
-      store: false,
-      system_instruction:
-        'Sen ödüllü, usta bir Türk öykü yazarısın. Sait Faik\'in insan sıcaklığını, Sabahattin Ali\'nin derinliğini ve modern anlatı tekniklerini harmanlarsın. Yalnızca istenen JSON şemasına uygun yanıt verirsin.',
-      generation_config: { thinking_level: 'low' },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            title: { type: 'string', description: 'Hikâyenin özgün başlığı' },
-            paragraphs: {
-              type: 'array',
-              items: { type: 'string' },
-              description: 'Hikâyenin paragrafları',
-            },
-          },
-          required: ['title', 'paragraphs'],
-          additionalProperties: false,
-        },
-      },
-    }),
-  );
+YALNIZCA şu JSON biçiminde yanıt ver (başka hiçbir açıklama ekleme):
+{"title": "Hikâye Başlığı", "paragraphs": ["1. paragraf...", "2. paragraf..."]}`;
 
-  const data = parseJson<StoryResult>(extractInteractionText(interaction));
+  const raw = await callEvrenLlm({
+    system:
+      'Sen ödüllü, usta bir Türk öykü yazarısın. Sait Faik\'in insan sıcaklığını, Sabahattin Ali\'nin derinliğini ve modern anlatı tekniklerini harmanlarsın. Yalnızca geçerli JSON döndürürsün.',
+    messages: [{ role: 'user', content: prompt }],
+    jsonMode: true,
+    temperature: 0.85,
+    maxTokens: input.length === 'uzun' ? 4200 : 2800,
+  });
+
+  const data = parseJson<StoryResult>(raw);
   const paragraphs = (data.paragraphs || []).map((p) => p.trim()).filter(Boolean);
   if (!data.title || paragraphs.length === 0) throw new Error('JSON empty story');
   return { title: data.title.trim(), paragraphs };
@@ -397,30 +315,20 @@ export async function interviewReply(
   history: ChatMessage[],
   question: string,
 ): Promise<string> {
-  const ai = getClient();
-  const turns = buildStepTurns([...history.slice(-20), { role: 'user', text: question }]);
-
-  const interaction = await runWithModelFallback((model) =>
-    ai.interactions.create({
-      model,
-      input: turns,
-      store: false,
-      system_instruction: personaSystemInstruction(persona),
-      generation_config: { thinking_level: 'minimal' },
-    }),
-  );
-
-  const text = extractInteractionText(interaction);
-  if (!text) throw new Error('Boş yanıt');
-  return text;
+  const turns = buildEvrenTurns([...history.slice(-20), { role: 'user', text: question }]);
+  return callEvrenLlm({
+    system: personaSystemInstruction(persona),
+    messages: turns,
+    temperature: 0.85,
+    maxTokens: 1200,
+  });
 }
 
 /* -------------------------------------------------------------------------- */
-/*                      3) Nostaljik gazete editörlüğü                        */
+/*                      3) Gazete eki editörlüğü                              */
 /* -------------------------------------------------------------------------- */
 
 export async function generateNewspaper(persona: Persona, messages: ChatMessage[]): Promise<NewspaperData> {
-  const ai = getClient();
   const transcript = messages
     .map((m) => `${m.role === 'user' ? 'MUHABİR' : persona.name.toLocaleUpperCase('tr-TR')}: ${m.text}`)
     .join('\n\n');
@@ -434,69 +342,32 @@ ${truncate(transcript, 14000)}
 """
 
 İSTENENLER:
-- newspaperName: Röportaj yapılan kişiye, dönemine, şehrine veya uzmanlık alanına yakışan, 2-3 kelimelik, estetik, hafif nostaljik ama anlaşılır Türkçe bir gazete/ek adı seç. Kesinlikle "TARİH-İ CEDİD GAZETESİ" gibi ağır Osmanlıca tamlamalar kullanma. (Örnek tarzlar: Atatürk için "Cumhuriyet Postası", Fatih için "Boğaziçi Tarih Günlüğü", Mimar Sinan için "İstanbul Sanat & Mimari", İbn-i Sina için "Bilim ve Hikmet Postası", Marie Curie için "Bilim Dünyası Eki", Da Vinci için "Rönesans Sanat Günlüğü", Nasreddin Hoca için "Anadolu Sohbet Postası" veya kişiye özel benzer zarif bir ad).
-- tagline: Gazete adının altında yer alacak kısa, zarif alt açıklama (örn. "Haftalık Tarih, Kültür ve Düşünce Eki", "Özel Bilim ve Kültür Sayısı").
-- kicker: Manşetin üstündeki kısa editoryal kategori etiketi (örn. "ÖZEL SÖYLEŞİ", "TARİHTEN SESLER", "KAPAK KONUSU").
+- newspaperName: Röportaj yapılan kişiye, dönemine, şehrine veya uzmanlık alanına yakışan, 2-3 kelimelik, estetik, hafif nostaljik ama anlaşılır Türkçe bir gazete/ek adı seç. Kesinlikle "TARİH-İ CEDİD GAZETESİ" gibi ağır Osmanlıca tamlamalar kullanma.
+- tagline: Gazete adının altında yer alacak kısa, zarif alt açıklama (örn. "Haftalık Tarih, Kültür ve Düşünce Eki").
+- kicker: Manşetin üstündeki kısa editoryal kategori etiketi (örn. "ÖZEL SÖYLEŞİ", "TARİHTEN SESLER").
 - dateLine: Eğer ${persona.name} geçmişte yaşayıp vefat etmiş tarihi bir kişiyse dönemine yakışan anlaşılır Türkçe bir tarih (örn. "29 Ekim 1923", "Mayıs 1453"); eğer halen hayatta olan çağdaş bir kişiyse güncel tarih ("Aralık 2026") kullan ve metinde kesinlikle "zaman yolculuğu" teması kullanma.
-- city: Söyleşinin geçtiği şehir, anlaşılır biçimde (örn. "Ankara", "İstanbul", "Edirne", "Buhara", "Paris", "Floransa", "Akşehir").
+- city: Söyleşinin geçtiği şehir, anlaşılır biçimde (örn. "Ankara", "İstanbul", "Paris", "Floransa").
 - issueNumber: Sayı bilgisi (örn. "Özel Sayı · No: 12").
 - price: Yayın periyodu veya zarif ibare (örn. "Pazar Kültür Eki", "Özel Arşiv Nüshası").
-- headline: Çarpıcı, editoryal kalitede, TAMAMI BÜYÜK HARF OLMAYAN (Başlık Düzeninde / Title Case), en fazla 10 kelimelik gazete eki manşeti.
+- headline: Çarpıcı, editoryal kalitede, TAMAMI BÜYÜK HARF OLMAYAN (Başlık Düzeninde), en fazla 10 kelimelik gazete eki manşeti.
 - subheadline: Merak uyandıran, akıcı ve anlaşılır 1-2 cümlelik spot / alt başlık.
-- paragraphs: 5-7 paragraflık, modern kültür eki üslubunda (hafif nostaljik ama yalın ve akıcı Türkçe), söyleşideki gerçek cevaplara dayanan ve doğrudan alıntılar içeren haber/söyleşi metni. İlk paragraf güçlü bir giriş olsun.
+- paragraphs: 5-7 paragraflık, söyleşideki gerçek cevaplara dayanan ve doğrudan alıntılar içeren haber/söyleşi metni.
 - pullQuote: Söyleşiden en etkileyici tek alıntı cümlesi (tırnaksız).
 - imageCaption: ${persona.name} portresi için kısa, zarif ve anlaşılır fotoğraf altı yazısı.
 
-Söyleşide geçmeyen iddialar uydurma; ağır ve ağdalı kalıplardan kaçın.`;
+YALNIZCA şu alanları içeren geçerli JSON döndür:
+{"newspaperName":"","tagline":"","kicker":"","dateLine":"","city":"","issueNumber":"","price":"","headline":"","subheadline":"","paragraphs":[""],"pullQuote":"","imageCaption":""}`;
 
-  const interaction = await runWithModelFallback((model) =>
-    ai.interactions.create({
-      model,
-      input: prompt,
-      store: false,
-      system_instruction:
-        'Sen prestijli bir Türkçe tarih ve kültür ekinin genel yayın yönetmenisin. Hafif nostaljik bir zarafeti, modern ve sade editoryal gazetecilikle birleştirirsin. Yalnızca istenen JSON şemasına uygun yanıt verirsin.',
-      generation_config: { thinking_level: 'low' },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            newspaperName: { type: 'string' },
-            tagline: { type: 'string' },
-            kicker: { type: 'string' },
-            dateLine: { type: 'string' },
-            city: { type: 'string' },
-            issueNumber: { type: 'string' },
-            price: { type: 'string' },
-            headline: { type: 'string' },
-            subheadline: { type: 'string' },
-            paragraphs: { type: 'array', items: { type: 'string' } },
-            pullQuote: { type: 'string' },
-            imageCaption: { type: 'string' },
-          },
-          required: [
-            'newspaperName',
-            'tagline',
-            'kicker',
-            'dateLine',
-            'city',
-            'issueNumber',
-            'price',
-            'headline',
-            'subheadline',
-            'paragraphs',
-            'pullQuote',
-            'imageCaption',
-          ],
-          additionalProperties: false,
-        },
-      },
-    }),
-  );
+  const raw = await callEvrenLlm({
+    system:
+      'Sen prestijli bir Türkçe tarih ve kültür ekinin genel yayın yönetmenisin. Hafif nostaljik bir zarafeti, modern ve sade editoryal gazetecilikle birleştirirsin. Yalnızca geçerli JSON döndürürsün.',
+    messages: [{ role: 'user', content: prompt }],
+    jsonMode: true,
+    temperature: 0.75,
+    maxTokens: 3200,
+  });
 
-  const data = parseJson<NewspaperData>(extractInteractionText(interaction));
+  const data = parseJson<NewspaperData>(raw);
   const paragraphs = (data.paragraphs || []).map((p) => p.trim()).filter(Boolean);
   if (!data.headline || paragraphs.length === 0) throw new Error('JSON empty newspaper');
   return {
@@ -524,17 +395,11 @@ export async function assistantChat(
   message: string,
   context: string,
 ): Promise<string> {
-  const ai = getClient();
-  const turns = buildStepTurns([...history.slice(-12), { role: 'user', text: message }]);
-
-  const interaction = await runWithModelFallback((model) =>
-    ai.interactions.create({
-      model,
-      input: turns,
-      store: false,
-      system_instruction: `Sen "Zaman Kalemi" uygulamasının yaratıcı, bilgili ve yardımsever Türkçe yapay zekâ asistanısın.
-Uygulamada iki modül var: (1) Hikâye Oluşturucu, (2) Tarihi Röportaj ve Nostaljik Gazete.
-Kullanıcının sol panelde aktif olarak çalıştığı içerik aşağıdadır. "Bu hikâye", "bu röportaj", "gazete" gibi ifadeler bu içeriğe işaret eder.
+  const turns = buildEvrenTurns([...history.slice(-12), { role: 'user', text: message }]);
+  return callEvrenLlm({
+    system: `Sen "Zaman Kalemi" uygulamasının yaratıcı, bilgili ve yardımsever Türkçe yapay zekâ asistanısın.
+Uygulamada iki modül var: (1) Hikâye Oluşturucu, (2) Tarihi Röportaj ve Gazete Eki.
+Kullanıcının ekranda aktif olarak çalıştığı içerik aşağıdadır. "Bu hikâye", "bu röportaj", "gazete" gibi ifadeler bu içeriğe işaret eder.
 
 === AKTİF İÇERİK ===
 ${truncate(context, 12000)}
@@ -543,20 +408,17 @@ ${truncate(context, 12000)}
 İlkeler:
 - Her zaman Türkçe, net ve samimi yanıt ver.
 - Hikâye düzenleme isteklerinde (sonunu değiştir, uzat, diyalog ekle vb.) doğrudan yeni metni yaz.
-- Röportaj için soru önerirken kişinin dönemine ve hayatına özgü, ilginç ve özgün sorular öner.
+- Söyleşi için soru önerirken konuğun dönemine ve hayatına özgü, ilginç ve özgün sorular öner.
 - Gerektiğinde **kalın**, madde işaretli listeler ve kısa başlıklar kullanabilirsin.
 - Görsel üretim özelliğin bulunmuyor; görsel istenirse yalnızca metin, kurgu, hikâye düzenleme ve söyleşi konularında yardımcı olabildiğini nazikçe belirt.`,
-      generation_config: { thinking_level: 'minimal' },
-    }),
-  );
-
-  const text = extractInteractionText(interaction);
-  if (!text) throw new Error('Boş yanıt');
-  return text;
+    messages: turns,
+    temperature: 0.8,
+    maxTokens: 1600,
+  });
 }
 
 /* -------------------------------------------------------------------------- */
-/*                       5) Hikâye Seslendirme (Gemini TTS)                   */
+/*                       5) Hikâye Seslendirme (TTS)                          */
 /* -------------------------------------------------------------------------- */
 
 const GENRE_VOICE_STYLE: Record<StoryInput['genre'], string> = {
@@ -579,7 +441,8 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
 }
 
 /**
- * Verilen hikâye paragrafını Gemini 3.8 TTS ile doğal Türkçe ses (`audio/wav`) olarak sentezler.
+ * Verilen hikâye paragrafını doğal Türkçe ses (`audio/wav`) olarak sentezler.
+ * Anahtar yoksa veya hata olursa StoryGenerator otomatik olarak tarayıcı Türkçe sesine geçer.
  */
 export async function synthesizeStorySpeech(text: string, genre: StoryInput['genre']): Promise<Blob> {
   const clean = text.trim();
@@ -627,26 +490,10 @@ export async function synthesizeStorySpeech(text: string, genre: StoryInput['gen
   throw lastError ?? new Error('Ses oluşturulamadı');
 }
 
-/* -------------------------------------------------------------------------- */
-/*                              7) Bağlantı testi                             */
-/* -------------------------------------------------------------------------- */
-
-export async function testApiKey(key: string): Promise<void> {
-  const ai = getClient(key);
-  let lastError: unknown;
-  for (const model of TEXT_MODELS) {
-    try {
-      const interaction = await ai.interactions.create({
-        model,
-        input: 'Yalnızca "tamam" yaz.',
-        store: false,
-        generation_config: { thinking_level: 'minimal' },
-      });
-      if (extractInteractionText(interaction)) return;
-    } catch (error) {
-      lastError = error;
-      if (!shouldFallbackModel(error)) throw error;
-    }
-  }
-  throw lastError ?? new Error('Boş yanıt');
+export async function testApiKey(_key: string): Promise<void> {
+  await callEvrenLlm({
+    system: 'Yalnızca "tamam" yaz.',
+    messages: [{ role: 'user', content: 'Test' }],
+    maxTokens: 20,
+  });
 }
