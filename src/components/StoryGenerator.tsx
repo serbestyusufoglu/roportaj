@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { friendlyError, generateStory, synthesizeStorySpeech } from '../services/geminiService';
-import { EMPTY_STORY_INPUT, GENRE_DESCRIPTIONS, GENRE_LABELS, LENGTH_LABELS, STORY_SAMPLES } from '../data/story';
+import { EMPTY_STORY_INPUT, GENRE_DESCRIPTIONS, GENRE_LABELS, LENGTH_LABELS, STORY_TEMPLATES } from '../data/story';
 import type { Story, StoryGenre, StoryInput, StoryLength } from '../types';
 import { copyToClipboard, downloadElementAsPdf, downloadText, printElement, slugify, uid } from '../utils/helpers';
 
@@ -97,6 +97,7 @@ export default function StoryGenerator() {
   const objectUrlRef = useRef<string | null>(null);
   const rateRef = useRef<number>(1);
   const usingBrowserSpeechRef = useRef(false);
+  const lastTemplateIndexRef = useRef<Partial<Record<StoryGenre, number>>>({});
 
   const cleanupAudio = useCallback(() => {
     if (audioRef.current) {
@@ -276,8 +277,24 @@ export default function StoryGenerator() {
   const canSubmit = storyInput.characters.trim().length > 1 && storyInput.plot.trim().length > 1 && !loading;
 
   const fillSample = () => {
-    const sample = STORY_SAMPLES[Math.floor(Math.random() * STORY_SAMPLES.length)];
-    setStoryInput((prev) => ({ ...sample, length: prev.length }));
+    const genre = storyInput.genre;
+    const pool = STORY_TEMPLATES[genre];
+    const prevIdx = lastTemplateIndexRef.current[genre];
+
+    let nextIdx = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && nextIdx === prevIdx) {
+      nextIdx = (nextIdx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+    }
+    lastTemplateIndexRef.current[genre] = nextIdx;
+
+    const chosen = pool[nextIdx];
+    setStoryInput((prev) => ({
+      ...prev,
+      characters: chosen.characters,
+      place: chosen.place,
+      time: chosen.time,
+      plot: chosen.plot,
+    }));
   };
 
   const handleGenerate = async () => {
@@ -341,7 +358,11 @@ export default function StoryGenerator() {
             <p className="text-xs text-stone-400">Temel taşları koyun, gerisini kaleme bırakın.</p>
           </div>
           <div className="flex gap-1">
-            <button onClick={fillSample} className="rounded-lg p-2 text-stone-400 hover:bg-stone-800 hover:text-amber-300" title="Örnek doldur">
+            <button
+              onClick={fillSample}
+              className="rounded-lg p-2 text-stone-400 hover:bg-stone-800 hover:text-amber-300"
+              title={`${GENRE_LABELS[storyInput.genre]} için fikir ver`}
+            >
               <Shuffle className="h-4 w-4" />
             </button>
             <button
@@ -643,7 +664,7 @@ export default function StoryGenerator() {
               kitap sayfası zarafetinde belirecek.
             </p>
             <button onClick={fillSample} className="btn-ghost mt-6">
-              <Shuffle className="h-4 w-4" /> Bana bir fikir ver
+              <Shuffle className="h-4 w-4" /> {GENRE_LABELS[storyInput.genre]} için bana bir fikir ver
             </button>
           </div>
         )}
