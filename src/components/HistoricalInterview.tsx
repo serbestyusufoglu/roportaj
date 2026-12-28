@@ -313,14 +313,11 @@ export default function HistoricalInterview() {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-2xl font-semibold text-stone-50">Kiminle söyleşmek istersiniz?</h2>
-              <p className="mt-1 text-sm text-stone-400">
-                Her yenilemede 56 isimlik arşivden rastgele 7 konuk listelenir.
-                {!user && (
-                  <span className="ml-1.5 text-amber-300/90">
-                    (Misafir hakkı: {Math.min(guestInterviewedIds.length, GUEST_MAX_INTERVIEWS)}/{GUEST_MAX_INTERVIEWS} röportaj)
-                  </span>
-                )}
-              </p>
+              {!user && (
+                <p className="mt-1 text-sm text-amber-300/90">
+                  Misafir hakkı: {Math.min(guestInterviewedIds.length, GUEST_MAX_INTERVIEWS)}/{GUEST_MAX_INTERVIEWS} röportaj
+                </p>
+              )}
             </div>
             <button
               onClick={shuffleVisiblePersonas}
