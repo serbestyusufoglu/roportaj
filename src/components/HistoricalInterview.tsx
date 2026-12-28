@@ -286,8 +286,13 @@ export default function HistoricalInterview() {
                 Her yenilemede 56 isimlik arşivden rastgele 7 konuk listelenir; söyleşi sonunda orijinal Wikipedia görselleriyle özel gazete eki oluşturabilirsiniz.
               </p>
             </div>
-            <button onClick={shuffleVisiblePersonas} className="btn-ghost shrink-0 text-xs">
-              <Shuffle className="h-3.5 w-3.5 text-amber-400" /> Yeni 7 İsim Getir
+            <button
+              onClick={shuffleVisiblePersonas}
+              className="btn-ghost h-10 w-10 shrink-0 p-0"
+              title="Listeyi karıştır"
+              aria-label="Listeyi karıştır"
+            >
+              <Shuffle className="h-4 w-4 text-amber-400" />
             </button>
           </div>
 
