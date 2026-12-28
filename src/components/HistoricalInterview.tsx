@@ -22,6 +22,12 @@ import { friendlyError, generateNewspaper, interviewReply } from '../services/ge
 import { fetchPersonaWikiImages } from '../services/wikipediaService';
 import type { ChatMessage, Persona } from '../types';
 import { uid } from '../utils/helpers';
+import {
+  GUEST_MAX_INTERVIEWS,
+  GUEST_MAX_QUESTIONS_PER_INTERVIEW,
+  getGuestUsage,
+  recordGuestInterview,
+} from '../utils/guestLimits';
 import NewspaperPreview from './NewspaperPreview';
 
 function Avatar({
@@ -94,9 +100,11 @@ export default function HistoricalInterview() {
   const [pressing, setPressing] = useState(false);
   const [visiblePersonas, setVisiblePersonas] = useState<Persona[]>(() => pickRandomPersonas(7));
   const [portraits, setPortraits] = useState<Record<string, string>>({});
+  const [guestInterviewedIds, setGuestInterviewedIds] = useState<string[]>(() => getGuestUsage().interviewedIds);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const userCount = messages.filter((m) => m.role === 'user').length;
+  const guestQuestionLimitReached = !user && userCount >= GUEST_MAX_QUESTIONS_PER_INTERVIEW;
   const canPress = userCount >= 1 && messages[messages.length - 1]?.role === 'model' && !replying && !pressing;
   const stage = view === 'select' || !persona ? 1 : view === 'studio' ? 2 : 3;
 
@@ -154,6 +162,17 @@ export default function HistoricalInterview() {
   }, [user, persona, view, setPersona, setMessages, setView]);
 
   const startWith = (p: Persona) => {
+    const isAlreadyActive = persona?.id === p.id;
+    const isAlreadyCounted = guestInterviewedIds.includes(p.id);
+    if (!user && !isAlreadyActive && !isAlreadyCounted && guestInterviewedIds.length >= GUEST_MAX_INTERVIEWS) {
+      notify(
+        `Misafir olarak en fazla ${GUEST_MAX_INTERVIEWS} farklı kişiyle röportaj yapabilirsiniz. Daha fazla röportaj için ücretsiz üye olun veya giriş yapın.`,
+        'info',
+      );
+      openAuth('register');
+      return;
+    }
+
     if (persona && persona.id !== p.id && userCount > 0) {
       const ok = window.confirm(`${persona.name} ile yaptığınız röportaj silinecek. Devam edilsin mi?`);
       if (!ok) return;
@@ -198,6 +217,18 @@ export default function HistoricalInterview() {
   const ask = (text?: string) => {
     const q = (text ?? input).trim();
     if (!q || replying || !persona) return;
+    if (!user && userCount >= GUEST_MAX_QUESTIONS_PER_INTERVIEW) {
+      notify(
+        `Misafir olarak bir konuğa en fazla ${GUEST_MAX_QUESTIONS_PER_INTERVIEW} soru sorabilirsiniz. Devam etmek için ücretsiz üye olun veya giriş yapın.`,
+        'info',
+      );
+      openAuth('register');
+      return;
+    }
+    if (!user && !guestInterviewedIds.includes(persona.id)) {
+      const updated = recordGuestInterview(persona.id);
+      setGuestInterviewedIds(updated.interviewedIds);
+    }
     const history = messages;
     setMessages((prev) => [...prev, { id: uid(), role: 'user', text: q }]);
     setInput('');
@@ -283,7 +314,12 @@ export default function HistoricalInterview() {
             <div>
               <h2 className="font-display text-2xl font-semibold text-stone-50">Kiminle söyleşmek istersiniz?</h2>
               <p className="mt-1 text-sm text-stone-400">
-                Her yenilemede 56 isimlik arşivden rastgele 7 konuk listelenir; söyleşi sonunda orijinal Wikipedia görselleriyle özel gazete eki oluşturabilirsiniz.
+                Her yenilemede 56 isimlik arşivden rastgele 7 konuk listelenir.
+                {!user && (
+                  <span className="ml-1.5 text-amber-300/90">
+                    (Misafir hakkı: {Math.min(guestInterviewedIds.length, GUEST_MAX_INTERVIEWS)}/{GUEST_MAX_INTERVIEWS} röportaj)
+                  </span>
+                )}
               </p>
             </div>
             <button
@@ -473,27 +509,45 @@ export default function HistoricalInterview() {
 
           {/* Giriş */}
           <div className="border-t border-stone-800 bg-stone-900/80 p-3">
-            <div className="flex items-end gap-2">
-              <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    ask();
-                  }
-                }}
-                rows={1}
-                placeholder={`${persona.name}'a bir soru sorun…`}
-                className="field max-h-32 min-h-[44px] flex-1 resize-none"
-              />
-              <button onClick={() => ask()} disabled={!input.trim() || replying} className="btn-primary h-11 w-11 shrink-0 p-0" title="Gönder">
-                <Send className="h-4 w-4" />
-              </button>
-            </div>
+            {guestQuestionLimitReached ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    Misafir olarak <strong>{GUEST_MAX_QUESTIONS_PER_INTERVIEW} soru</strong> limitine ulaştınız. Söyleşiye sınırsız devam etmek için üye olun veya giriş yapın.
+                  </span>
+                </div>
+                <button onClick={() => openAuth('register')} className="btn-primary px-3 py-1.5 text-xs">
+                  <LogIn className="h-3.5 w-3.5" /> Üye Ol / Giriş Yap
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-end gap-2">
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      ask();
+                    }
+                  }}
+                  rows={1}
+                  placeholder={`${persona.name}'a bir soru sorun…`}
+                  className="field max-h-32 min-h-[44px] flex-1 resize-none"
+                />
+                <button onClick={() => ask()} disabled={!input.trim() || replying} className="btn-primary h-11 w-11 shrink-0 p-0" title="Gönder">
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-stone-500">
-                {userCount === 0 ? 'En az bir soru sorduktan sonra gazete baskısı oluşturabilirsiniz.' : `${userCount} soru soruldu.`}
+                {userCount === 0
+                  ? 'En az bir soru sorduktan sonra gazete baskısı oluşturabilirsiniz.'
+                  : !user
+                    ? `${userCount}/${GUEST_MAX_QUESTIONS_PER_INTERVIEW} misafir sorusu soruldu.`
+                    : `${userCount} soru soruldu.`}
               </p>
               <div className="flex gap-2">
                 {newspaper && user && (

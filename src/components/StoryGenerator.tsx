@@ -34,6 +34,7 @@ import { friendlyError, generateStory, synthesizeStorySpeech } from '../services
 import { EMPTY_STORY_INPUT, GENRE_DESCRIPTIONS, GENRE_LABELS, LENGTH_LABELS, STORY_TEMPLATES } from '../data/story';
 import type { Story, StoryGenre, StoryInput, StoryLength } from '../types';
 import { copyToClipboard, downloadElementAsPdf, downloadText, printElement, slugify, uid } from '../utils/helpers';
+import { GUEST_MAX_STORIES, getGuestUsage, recordGuestStory } from '../utils/guestLimits';
 
 const GENRE_ICONS: Record<StoryGenre, typeof Sparkles> = {
   masalsi: Sparkles,
@@ -85,6 +86,7 @@ export default function StoryGenerator() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [guestStoriesUsed, setGuestStoriesUsed] = useState<number>(() => getGuestUsage().storiesCount);
 
   // Sesli Okuma (TTS) durumu
   const [ttsState, setTtsState] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
@@ -297,7 +299,17 @@ export default function StoryGenerator() {
     }));
   };
 
+  const guestStoryLimitReached = !user && guestStoriesUsed >= GUEST_MAX_STORIES;
+
   const handleGenerate = async () => {
+    if (guestStoryLimitReached) {
+      notify(
+        `Misafir olarak en fazla ${GUEST_MAX_STORIES} hikâye oluşturabilirsiniz. Yeni hikâyeler oluşturmak için ücretsiz üye olun veya giriş yapın.`,
+        'info',
+      );
+      openAuth('register');
+      return;
+    }
     if (!canSubmit) return;
     stopReading();
     setLoading(true);
@@ -305,6 +317,10 @@ export default function StoryGenerator() {
     try {
       const result = await generateStory(storyInput);
       setStory({ ...result, id: uid(), input: { ...storyInput }, createdAt: Date.now() });
+      if (!user) {
+        const updated = recordGuestStory();
+        setGuestStoriesUsed(updated.storiesCount);
+      }
       notify('Hikâyeniz hazır!', 'success');
     } catch (err) {
       setError(friendlyError(err));
@@ -459,10 +475,27 @@ export default function StoryGenerator() {
             </div>
           )}
 
-          <button onClick={handleGenerate} disabled={!canSubmit} className="btn-primary w-full py-3 text-base">
+          {guestStoryLimitReached && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-200">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                Misafir olarak <strong>{GUEST_MAX_STORIES} hikâye</strong> hakkınızı doldurdunuz. Sınırsız hikâye oluşturmak için ücretsiz üye olun veya giriş yapın.
+              </span>
+            </div>
+          )}
+
+          <button
+            onClick={handleGenerate}
+            disabled={!guestStoryLimitReached && !canSubmit}
+            className="btn-primary w-full py-3 text-base"
+          >
             {loading ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" /> Kalem kâğıda değiyor…
+              </>
+            ) : guestStoryLimitReached ? (
+              <>
+                <Lock className="h-5 w-5" /> Devam Etmek İçin Üye Ol / Giriş Yap
               </>
             ) : (
               <>
@@ -470,7 +503,11 @@ export default function StoryGenerator() {
               </>
             )}
           </button>
-          <p className="text-center text-[11px] text-stone-500">* işaretli alanlar zorunludur</p>
+          <p className="text-center text-[11px] text-stone-500">
+            {!user
+              ? `Misafir hikâye hakkı: ${Math.min(guestStoriesUsed, GUEST_MAX_STORIES)}/${GUEST_MAX_STORIES} · * işaretli alanlar zorunludur`
+              : '* işaretli alanlar zorunludur'}
+          </p>
         </div>
       </div>
 
