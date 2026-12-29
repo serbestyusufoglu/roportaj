@@ -47,7 +47,6 @@ import {
   recordGuestInterview,
 } from '../utils/guestLimits';
 import NewspaperPreview from './NewspaperPreview';
-import PanelDebate from './PanelDebate';
 import StudyCardModal from './StudyCardModal';
 
 const TONE_OPTIONS: { id: InterviewTone; label: string; hint: string }[] = [
@@ -119,9 +118,6 @@ export default function HistoricalInterview() {
     homeNonce,
   } = useApp();
 
-  // Mod: Birebir Röportaj vs 2 Konuklu Münazara / Panel
-  const [studioMode, setStudioMode] = useState<'solo' | 'panel'>('solo');
-
   // Kategori filtresi ve arama
   const [selectedCategory, setSelectedCategory] = useState<'all' | PersonaCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -179,10 +175,9 @@ export default function HistoricalInterview() {
     setVisiblePersonas(pickRandomPersonas(7, prevIds));
   };
 
-  // Ana sayfaya dönüldüğünde münazara/filtre/modal durumlarını sıfırla
+  // Ana sayfaya dönüldüğünde filtre/modal durumlarını sıfırla
   useEffect(() => {
     if (homeNonce === 0) return;
-    setStudioMode('solo');
     setFollowUps([]);
     setStudyOpen(false);
     setStudyData(null);
@@ -496,74 +491,42 @@ export default function HistoricalInterview() {
 
   return (
     <div className="space-y-5">
-      {/* Üst mod seçici + aşama göstergesi */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-stone-800 bg-stone-900/70 p-1">
-          <button
-            type="button"
-            onClick={() => setStudioMode('solo')}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
-              studioMode === 'solo'
-                ? 'bg-amber-400 text-stone-950 shadow'
-                : 'text-stone-300 hover:text-stone-100'
-            }`}
-          >
-            <Mic className="h-4 w-4" /> Birebir Röportaj
-          </button>
-          <button
-            type="button"
-            onClick={() => setStudioMode('panel')}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
-              studioMode === 'panel'
-                ? 'bg-amber-400 text-stone-950 shadow'
-                : 'text-stone-300 hover:text-stone-100'
-            }`}
-          >
-            <Users className="h-4 w-4" /> Münazara / Panel
-          </button>
-        </div>
-
-        {studioMode === 'solo' && (
-          <div className="panel flex items-center gap-2 overflow-x-auto px-3.5 py-2 thin-scroll">
-            {STAGES.map((s, i) => {
-              const active = stage === s.n;
-              const done = stage > s.n;
-              const clickable = s.n === 1 || (s.n === 2 && persona) || (s.n === 3 && Boolean(newspaper && user));
-              return (
-                <div key={s.n} className="flex items-center gap-2">
-                  <button
-                    disabled={!clickable}
-                    onClick={() => setView(s.n === 1 ? 'select' : s.n === 2 ? 'studio' : 'newspaper')}
-                    className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-2 py-1 text-xs transition disabled:cursor-default sm:text-sm ${
-                      active ? 'text-amber-200' : done ? 'text-stone-300 hover:text-stone-100' : 'text-stone-500'
-                    }`}
-                  >
-                    <span
-                      className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${
-                        active
-                          ? 'bg-amber-400 text-stone-950'
-                          : done
-                            ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                            : 'bg-stone-800 text-stone-500'
-                      }`}
-                    >
-                      {s.n}
-                    </span>
-                    {s.label}
-                  </button>
-                  {i < STAGES.length - 1 && <ChevronRight className="h-3.5 w-3.5 text-stone-600" />}
-                </div>
-              );
-            })}
-          </div>
-        )}
+      {/* Aşama göstergesi */}
+      <div className="panel flex items-center gap-2 overflow-x-auto px-4 py-3 thin-scroll">
+        {STAGES.map((s, i) => {
+          const active = stage === s.n;
+          const done = stage > s.n;
+          const clickable = s.n === 1 || (s.n === 2 && persona) || (s.n === 3 && Boolean(newspaper && user));
+          return (
+            <div key={s.n} className="flex items-center gap-2">
+              <button
+                disabled={!clickable}
+                onClick={() => setView(s.n === 1 ? 'select' : s.n === 2 ? 'studio' : 'newspaper')}
+                className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm transition disabled:cursor-default ${
+                  active ? 'text-amber-200' : done ? 'text-stone-300 hover:text-stone-100' : 'text-stone-500'
+                }`}
+              >
+                <span
+                  className={`grid h-6 w-6 place-items-center rounded-full text-xs font-bold ${
+                    active
+                      ? 'bg-amber-400 text-stone-950'
+                      : done
+                        ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                        : 'bg-stone-800 text-stone-500'
+                  }`}
+                >
+                  {s.n}
+                </span>
+                {s.label}
+              </button>
+              {i < STAGES.length - 1 && <ChevronRight className="h-4 w-4 text-stone-600" />}
+            </div>
+          );
+        })}
       </div>
 
-      {/* ------------------------- MÜNAZARA / PANEL MODU ------------------------- */}
-      {studioMode === 'panel' && <PanelDebate />}
-
       {/* ------------------------- 1. AŞAMA: KİŞİLİK SEÇİMİ ------------------------- */}
-      {studioMode === 'solo' && (view === 'select' || !persona) && (
+      {(view === 'select' || !persona) && (
         <div className="animate-fade-in space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -580,7 +543,7 @@ export default function HistoricalInterview() {
                 onClick={() => setShowAllArchive((v) => !v)}
                 className={`btn-ghost px-3 py-2 text-xs ${showAllArchive ? 'border-amber-500/50 text-amber-200' : ''}`}
               >
-                {showAllArchive ? 'Rastgele 7 Görünümü' : `Tüm Arşiv (${PERSONAS.length})`}
+                {showAllArchive ? 'Rastgele 7 Görünümü' : 'Tüm Arşiv'}
               </button>
               <button
                 onClick={shuffleVisiblePersonas}
@@ -726,7 +689,7 @@ export default function HistoricalInterview() {
       )}
 
       {/* ------------------------- 2. AŞAMA: RÖPORTAJ STÜDYOSU ------------------------- */}
-      {studioMode === 'solo' && view === 'studio' && persona && (
+      {view === 'studio' && persona && (
         <div className="panel flex h-[calc(100vh-220px)] min-h-[560px] animate-fade-in flex-col overflow-hidden">
           {/* Başlık + Söyleşi Tonu */}
           <div className="flex flex-wrap items-center gap-3 border-b border-stone-800 bg-stone-900/80 px-4 py-3">
@@ -960,7 +923,7 @@ export default function HistoricalInterview() {
       )}
 
       {/* ------------------------- 3. AŞAMA: GAZETE (ÜYELERE ÖZEL) ------------------------- */}
-      {studioMode === 'solo' && view === 'newspaper' && persona && newspaper && user && (
+      {view === 'newspaper' && persona && newspaper && user && (
         <NewspaperPreview onBack={() => setView('studio')} onRegenerate={pressNewspaper} regenerating={pressing} />
       )}
 
