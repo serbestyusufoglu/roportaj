@@ -399,7 +399,7 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
                   </div>
                 </div>
                 <span className="font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-stone-500">
-                  Zaman Kalemi
+                  Rodin&apos;in Zaman Kalemi
                 </span>
               </div>
             </div>

@@ -116,6 +116,7 @@ export default function HistoricalInterview() {
     openAuth,
     sendToAssistant,
     notify,
+    homeNonce,
   } = useApp();
 
   // Mod: Birebir Röportaj vs 2 Konuklu Münazara / Panel
@@ -177,6 +178,17 @@ export default function HistoricalInterview() {
     const prevIds = new Set(visiblePersonas.map((p) => p.id));
     setVisiblePersonas(pickRandomPersonas(7, prevIds));
   };
+
+  // Ana sayfaya dönüldüğünde münazara/filtre/modal durumlarını sıfırla
+  useEffect(() => {
+    if (homeNonce === 0) return;
+    setStudioMode('solo');
+    setFollowUps([]);
+    setStudyOpen(false);
+    setStudyData(null);
+    setChatError(null);
+    setInput('');
+  }, [homeNonce]);
 
   // Ekranda gösterilen konukların orijinal Vikipedi portrelerini arka planda yükle (ilk 18 kart)
   useEffect(() => {

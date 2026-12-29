@@ -84,6 +84,8 @@ interface AppContextValue {
   setNewspaperImage: (url: string | null) => void;
   newspaperImageCredit: string | null;
   setNewspaperImageCredit: (credit: string | null) => void;
+  homeNonce: number;
+  goHome: () => void;
 
   // Asistan
   assistantOpen: boolean;
@@ -131,6 +133,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [newspaper, setNewspaper] = useState<NewspaperData | null>(null);
   const [newspaperImage, setNewspaperImage] = useState<string | null>(null);
   const [newspaperImageCredit, setNewspaperImageCredit] = useState<string | null>(null);
+  const [homeNonce, setHomeNonce] = useState(0);
+
+  const goHome = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setPersona(null);
+    setInterviewMessages([]);
+    setNewspaper(null);
+    setNewspaperImage(null);
+    setNewspaperImageCredit(null);
+    setInterviewView('select');
+    setHomeNonce((n) => n + 1);
+  }, []);
 
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantRequest, setAssistantRequest] = useState<AssistantRequest | null>(null);
@@ -317,6 +333,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setNewspaperImage,
       newspaperImageCredit,
       setNewspaperImageCredit,
+      homeNonce,
+      goHome,
       assistantOpen,
       openAssistant,
       closeAssistant,
@@ -364,6 +382,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       newspaper,
       newspaperImage,
       newspaperImageCredit,
+      homeNonce,
+      goHome,
       assistantOpen,
       openAssistant,
       closeAssistant,

@@ -47,7 +47,7 @@ function Shell() {
       </div>
 
       <footer className="mx-auto max-w-[1440px] px-6 pb-8 pt-2 text-center text-xs text-stone-600">
-        Zaman Kalemi · Yapay zekâ çıktıları hata içerebilir.
+        Rodin&apos;in Zaman Kalemi · Yapay zekâ çıktıları hata içerebilir.
       </footer>
 
       <AuthModal />

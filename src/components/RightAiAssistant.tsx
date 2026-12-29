@@ -25,7 +25,7 @@ const WELCOME_MESSAGE: AssistantMessage = {
   id: 'welcome',
   role: 'model',
   text:
-    'Merhaba! Ben **Zaman Kalemi AI Asistanı**.\n\n' +
+    'Merhaba! Ben **Rodin\'in Zaman Kalemi AI Asistanı**.\n\n' +
     '- Ekrandaki aktif **söyleşiyi** ve **gazete baskısını** anlık olarak takip ederim.\n' +
     '- Konuğunuza sorabileceğiniz derin, özgün sorular önerebilir; manşet ve editoryal başlık fikirleri üretebilirim.',
 };
