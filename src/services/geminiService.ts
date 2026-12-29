@@ -465,8 +465,8 @@ export async function assistantChat(
   const turns = buildEvrenTurns([...history.slice(-12), { role: 'user', text: message }]);
   const opts = {
     system: `Sen "Zaman Kalemi" uygulamasının yaratıcı, bilgili ve yardımsever Türkçe yapay zekâ asistanısın.
-Uygulamada iki modül var: (1) Hikâye Oluşturucu, (2) Tarihi Röportaj ve Gazete Eki.
-Kullanıcının ekranda aktif olarak çalıştığı içerik aşağıdadır. "Bu hikâye", "bu röportaj", "gazete" gibi ifadeler bu içeriğe işaret eder.
+Uygulamada kullanıcılar tarihi veya çağdaş şahsiyetlerle canlı söyleşi yapıp bunu gazete ekine dönüştürüyor.
+Kullanıcının ekranda aktif olarak çalıştığı söyleşi veya gazete eki aşağıdadır. "Bu röportaj", "bu konuk", "gazete" gibi ifadeler bu içeriğe işaret eder.
 
 === AKTİF İÇERİK ===
 ${truncate(context, 12000)}
@@ -474,10 +474,10 @@ ${truncate(context, 12000)}
 
 İlkeler:
 - Her zaman Türkçe, net ve samimi yanıt ver.
-- Hikâye düzenleme isteklerinde (sonunu değiştir, uzat, diyalog ekle vb.) doğrudan yeni metni yaz.
 - Söyleşi için soru önerirken konuğun dönemine ve hayatına özgü, ilginç ve özgün sorular öner.
+- Gazete eki için manşet, alt başlık veya editoryal fikirler istendiğinde yaratıcı ve akıcı öneriler sun.
 - Gerektiğinde **kalın**, madde işaretli listeler ve kısa başlıklar kullanabilirsin.
-- Görsel üretim özelliğin bulunmuyor; görsel istenirse yalnızca metin, kurgu, hikâye düzenleme ve söyleşi konularında yardımcı olabildiğini nazikçe belirt.`,
+- Görsel üretim özelliğin bulunmuyor; görsel istenirse yalnızca söyleşi, araştırma ve gazete editörlüğü konularında yardımcı olabildiğini nazikçe belirt.`,
     messages: turns,
     temperature: 0.8,
     maxTokens: 1200,

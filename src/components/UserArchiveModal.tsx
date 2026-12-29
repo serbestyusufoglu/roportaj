@@ -1,7 +1,5 @@
-import { useState } from 'react';
-import { BookOpen, FolderOpen, LogOut, Newspaper, Trash2, X } from 'lucide-react';
+import { FolderOpen, LogOut, Newspaper, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { GENRE_LABELS } from '../data/story';
 
 export default function UserArchiveModal() {
   const {
@@ -9,15 +7,10 @@ export default function UserArchiveModal() {
     archiveOpen,
     closeArchive,
     logout,
-    savedStories,
     savedNewspapers,
-    loadStoryFromArchive,
     loadNewspaperFromArchive,
-    removeStoryFromArchive,
     removeNewspaperFromArchive,
   } = useApp();
-
-  const [tab, setTab] = useState<'stories' | 'newspapers'>('stories');
 
   if (!archiveOpen || !user) return null;
 
@@ -79,71 +72,18 @@ export default function UserArchiveModal() {
           </div>
         </div>
 
-        {/* Sekmeler */}
-        <div className="grid grid-cols-2 gap-1 border-b border-stone-800 bg-stone-950/60 p-2">
-          <button
-            onClick={() => setTab('stories')}
-            className={`flex items-center justify-center gap-2 rounded-xl py-2 text-sm font-medium transition ${
-              tab === 'stories' ? 'bg-stone-800 text-amber-200 ring-1 ring-amber-500/30' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <BookOpen className="h-4 w-4" />
-            <span>Kayıtlı Hikâyelerim ({savedStories.length})</span>
-          </button>
-          <button
-            onClick={() => setTab('newspapers')}
-            className={`flex items-center justify-center gap-2 rounded-xl py-2 text-sm font-medium transition ${
-              tab === 'newspapers' ? 'bg-stone-800 text-amber-200 ring-1 ring-amber-500/30' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Newspaper className="h-4 w-4" />
-            <span>Kayıtlı Gazetelerim ({savedNewspapers.length})</span>
-          </button>
+        {/* Başlık şeridi */}
+        <div className="flex items-center gap-2 border-b border-stone-800 bg-stone-950/60 px-6 py-3 text-sm font-medium text-amber-200">
+          <Newspaper className="h-4 w-4 text-amber-400" />
+          <span>Kayıtlı Gazetelerim ({savedNewspapers.length})</span>
         </div>
 
         {/* Liste */}
         <div className="thin-scroll flex-1 overflow-y-auto p-5">
-          {tab === 'stories' ? (
-            savedStories.length === 0 ? (
-              <div className="py-12 text-center text-sm text-stone-400">
-                Henüz kayıtlı bir hikâyeniz yok. Hikâye oluşturduktan sonra <strong>"Arşivime Kaydet"</strong> butonuna basarak buraya ekleyebilirsiniz.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {savedStories.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-950/60 p-3.5 transition hover:border-amber-500/40"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-300">
-                          {GENRE_LABELS[item.input.genre]}
-                        </span>
-                        <span className="text-[11px] text-stone-500">{formatDate(item.createdAt)}</span>
-                      </div>
-                      <h3 className="mt-1 truncate font-display text-base font-semibold text-stone-100">{item.title}</h3>
-                      <p className="mt-0.5 line-clamp-1 text-xs text-stone-400">{item.paragraphs[0]}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button onClick={() => loadStoryFromArchive(item)} className="btn-primary px-3 py-1.5 text-xs">
-                        <FolderOpen className="h-3.5 w-3.5" /> Aç
-                      </button>
-                      <button
-                        onClick={() => removeStoryFromArchive(item.id)}
-                        className="btn-ghost p-2 text-stone-400 hover:text-red-300"
-                        title="Sil"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          ) : savedNewspapers.length === 0 ? (
+          {savedNewspapers.length === 0 ? (
             <div className="py-12 text-center text-sm text-stone-400">
-              Henüz kayıtlı bir gazete ekiniz yok. Gazete baskısı oluşturduktan sonra <strong>"Arşivime Kaydet"</strong> butonuna basarak buraya ekleyebilirsiniz.
+              Henüz kayıtlı bir gazete ekiniz yok. Röportaj sonunda gazete baskısı oluşturduktan sonra{' '}
+              <strong>"Arşivime Kaydet"</strong> butonuna basarak buraya ekleyebilirsiniz.
             </div>
           ) : (
             <div className="space-y-2.5">

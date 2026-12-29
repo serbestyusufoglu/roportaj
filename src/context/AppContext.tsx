@@ -108,7 +108,7 @@ function computeKeyStatus(): KeyStatus {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [activeTab, setActiveTab] = useState<TabId>('story');
+  const [activeTab, setActiveTab] = useState<TabId>('interview');
   const [keyStatus, setKeyStatus] = useState<KeyStatus>(computeKeyStatus);
   const [settingsOpen, setSettingsOpen] = useState(false);
 

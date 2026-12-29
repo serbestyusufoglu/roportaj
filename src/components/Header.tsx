@@ -2,8 +2,8 @@ import { Bookmark, Feather, LogIn, LogOut, ShieldCheck, UserPlus } from 'lucide-
 import { useApp } from '../context/AppContext';
 
 export default function Header() {
-  const { user, openAuth, openArchive, openAdmin, logout, savedStories, savedNewspapers } = useApp();
-  const totalSaved = savedStories.length + savedNewspapers.length;
+  const { user, openAuth, openArchive, openAdmin, logout, savedNewspapers } = useApp();
+  const totalSaved = savedNewspapers.length;
   const isAdmin = user?.role === 'admin';
 
   return (
@@ -15,7 +15,7 @@ export default function Header() {
           </div>
           <div className="leading-tight">
             <h1 className="font-display text-xl font-bold tracking-wide text-stone-50">Zaman Kalemi</h1>
-            <p className="hidden text-xs text-stone-400 sm:block">Yapay Zekâ Destekli Hikâye &amp; Tarih Stüdyosu</p>
+            <p className="hidden text-xs text-stone-400 sm:block">Yapay Zekâ Destekli Tarihi Röportaj &amp; Gazete Stüdyosu</p>
           </div>
         </div>
 

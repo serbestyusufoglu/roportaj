@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { GENRE_LABELS } from '../data/story';
 import { assistantChat, friendlyError } from '../services/geminiService';
 import { copyToClipboard, uid } from '../utils/helpers';
 import RichText from './RichText';
@@ -27,15 +26,12 @@ const WELCOME_MESSAGE: AssistantMessage = {
   role: 'model',
   text:
     'Merhaba! Ben **Zaman Kalemi AI Asistanı**.\n\n' +
-    '- Ekrandaki aktif **hikâye** veya **söyleşiyi** anlık olarak takip ederim.\n' +
-    '- Hikâyenizin sonunu değiştirebilir, diyalog ve başlık önerileri sunabilir ya da söyleşiniz için etkileyici sorular hazırlayabilirim.',
+    '- Ekrandaki aktif **söyleşiyi** ve **gazete baskısını** anlık olarak takip ederim.\n' +
+    '- Konuğunuza sorabileceğiniz derin, özgün sorular önerebilir; manşet ve editoryal başlık fikirleri üretebilirim.',
 };
 
 export default function RightAiAssistant() {
   const {
-    activeTab,
-    storyInput,
-    story,
     persona,
     interviewMessages,
     interviewView,
@@ -60,19 +56,7 @@ export default function RightAiAssistant() {
 
   /** Ekrandaki aktif çalışmanın anlık bağlam özeti */
   const contextInfo = useMemo(() => {
-    const parts: string[] = [
-      `Aktif Sekme: ${activeTab === 'story' ? 'Modül 1 - Hikâye Oluşturucu' : 'Modül 2 - Tarihi Röportaj & Gazete Eki'}`,
-    ];
-
-    if (story) {
-      parts.push(
-        `\n[AKTİF HİKÂYE]\nBaşlık: ${story.title}\nTür: ${GENRE_LABELS[story.input.genre]}\nKarakterler: ${story.input.characters}\nMekân: ${story.input.place}\nZaman: ${story.input.time}\nAna Olay: ${story.input.plot}\nMetin:\n${story.paragraphs.join('\n\n')}`,
-      );
-    } else if (storyInput.characters || storyInput.plot) {
-      parts.push(
-        `\n[HİKÂYE TASLAK GİRDİLERİ]\nKarakterler: ${storyInput.characters}\nMekân: ${storyInput.place}\nZaman: ${storyInput.time}\nAna Olay: ${storyInput.plot}\nTür: ${GENRE_LABELS[storyInput.genre]}`,
-      );
-    }
+    const parts: string[] = ['Aktif Modül: Tarihi Röportaj & Gazete Stüdyosu'];
 
     if (persona) {
       const transcript = interviewMessages
@@ -91,35 +75,18 @@ export default function RightAiAssistant() {
     }
 
     return parts.join('\n');
-  }, [activeTab, story, storyInput, persona, interviewMessages, interviewView, newspaper]);
+  }, [persona, interviewMessages, interviewView, newspaper]);
 
   /** Bağlam rozeti */
   const contextBadge = useMemo(() => {
-    if (activeTab === 'story') {
-      return story ? `Hikâye: ${story.title}` : 'Hikâye Stüdyosu';
-    }
     if (newspaper && interviewView === 'newspaper') {
       return `Gazete: ${persona?.name ?? 'Baskı'}`;
     }
     return persona ? `Söyleşi: ${persona.name}` : 'Tarihi Röportaj';
-  }, [activeTab, story, newspaper, interviewView, persona]);
+  }, [newspaper, interviewView, persona]);
 
-  /** Yalnızca metin/kurgu/söyleşi odaklı hızlı öneri çipleri */
+  /** Yalnızca söyleşi ve gazete odaklı hızlı öneri çipleri */
   const quickChips = useMemo(() => {
-    if (activeTab === 'story') {
-      if (story) {
-        return [
-          { label: 'Hikâyenin sonunu değiştir', text: 'Bu hikâyenin sonunu daha çarpıcı ve sürprizli bir şekilde yeniden yaz.' },
-          { label: 'Diyalogları zenginleştir', text: 'Bu hikâyedeki karakterler arasına akıcı ve etkileyici bir diyalog sahnesi ekle.' },
-          { label: '3 başlık alternatifi', text: 'Bu hikâye için 3 etkileyici alternatif başlık öner.' },
-        ];
-      }
-      return [
-        { label: 'Özgün kurgu fikri ver', text: 'Bana sıra dışı karakterler ve güçlü bir düğüm içeren 3 hikâye fikri öner.' },
-        { label: 'İlginç karakter öner', text: 'Edebi bir hikâyede kullanılabilecek 3 özgün karakter ikilisi öner.' },
-      ];
-    }
-
     if (persona) {
       return [
         { label: '3 ilginç soru öner', text: `${persona.name} ile yaptığım söyleşi için 3 derin ve özgün soru öner.` },
@@ -132,7 +99,7 @@ export default function RightAiAssistant() {
       { label: 'Kiminle röportaj yapmalı?', text: 'Söyleşi yapmak için ilginç 3 şahsiyet ve sorulabilecek sıra dışı sorular öner.' },
       { label: 'Etkileyici soru teknikleri', text: 'Bir söyleşiyi unutulmaz kılacak 3 gazetecilik soru tekniği öner.' },
     ];
-  }, [activeTab, story, persona]);
+  }, [persona]);
 
   const handleSend = useCallback(
     async (overrideText?: string) => {
