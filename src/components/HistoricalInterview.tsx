@@ -204,10 +204,27 @@ export default function HistoricalInterview() {
     if (!persona) return;
     setReplying(true);
     setChatError(null);
+    const replyId = uid();
+    let inserted = false;
     try {
-      const reply = await interviewReply(persona, history, question);
-      setMessages((prev) => [...prev, { id: uid(), role: 'model', text: reply }]);
+      const reply = await interviewReply(persona, history, question, (partial) => {
+        if (!partial) return;
+        if (!inserted) {
+          inserted = true;
+          setMessages((prev) => [...prev, { id: replyId, role: 'model', text: partial }]);
+        } else {
+          setMessages((prev) => prev.map((m) => (m.id === replyId ? { ...m, text: partial } : m)));
+        }
+      });
+      if (!inserted) {
+        setMessages((prev) => [...prev, { id: replyId, role: 'model', text: reply }]);
+      } else {
+        setMessages((prev) => prev.map((m) => (m.id === replyId ? { ...m, text: reply } : m)));
+      }
     } catch (err) {
+      if (inserted) {
+        setMessages((prev) => prev.filter((m) => m.id !== replyId));
+      }
       setChatError(friendlyError(err));
     } finally {
       setReplying(false);
@@ -466,7 +483,7 @@ export default function HistoricalInterview() {
               ),
             )}
 
-            {replying && (
+            {replying && messages[messages.length - 1]?.role !== 'model' && (
               <div className="flex items-center gap-3 text-sm text-stone-400">
                 <Avatar persona={persona} photoUrl={portraits[persona.id]} size="sm" />
                 <span className="animate-quill">🪶</span>

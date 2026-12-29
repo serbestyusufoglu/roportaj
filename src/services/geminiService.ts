@@ -141,6 +141,67 @@ async function callEvrenLlm(options: {
   return text;
 }
 
+async function callEvrenLlmStream(
+  options: {
+    system: string;
+    messages: { role: 'user' | 'assistant'; content: string }[];
+    temperature?: number;
+    maxTokens?: number;
+  },
+  onChunk?: (fullTextSoFar: string) => void,
+): Promise<string> {
+  const payloadMessages: EvrenMessage[] = [
+    { role: 'system', content: options.system },
+    ...options.messages,
+  ];
+
+  const response = await fetch('/api/llm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: payloadMessages,
+      stream: true,
+      temperature: options.temperature ?? 0.8,
+      maxTokens: options.maxTokens ?? 1000,
+    }),
+  });
+
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
+    const errMsg = data?.error || `HTTP ${response.status}`;
+    const err = new Error(errMsg) as Error & { status?: number; code?: string };
+    err.status = response.status;
+    err.code = data?.code;
+    throw err;
+  }
+
+  if (!response.body) {
+    const text = (await response.text()).trim();
+    if (!text) throw new Error('Boş yanıt');
+    onChunk?.(text);
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let full = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const chunk = decoder.decode(value, { stream: true });
+    if (chunk) {
+      full += chunk;
+      onChunk?.(full);
+    }
+  }
+  full += decoder.decode();
+
+  const cleaned = full.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (!cleaned) throw new Error('Boş yanıt');
+  return cleaned;
+}
+
 /* -------------------------------------------------------------------------- */
 /*                              Yardımcı araçlar                              */
 /* -------------------------------------------------------------------------- */
@@ -173,6 +234,9 @@ export function friendlyError(error: unknown): string {
   }
   if (msg.includes('429') || msg.includes('rate limit') || msg.includes('quota')) {
     return 'Kullanım yoğunluğu nedeniyle istek bekletildi. Birkaç saniye bekleyip tekrar deneyin.';
+  }
+  if (msg.includes('504') || msg.includes('timeout') || msg.includes('süresi aşıldı') || msg.includes('abort')) {
+    return 'Yapay zekâ yanıt süresi aşıldı. Lütfen tekrar deneyin.';
   }
   if (msg.includes('503') || msg.includes('overloaded') || msg.includes('unavailable')) {
     return 'Yapay zekâ sunucuları şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.';
@@ -314,14 +378,16 @@ export async function interviewReply(
   persona: Persona,
   history: ChatMessage[],
   question: string,
+  onChunk?: (textSoFar: string) => void,
 ): Promise<string> {
-  const turns = buildEvrenTurns([...history.slice(-20), { role: 'user', text: question }]);
-  return callEvrenLlm({
+  const turns = buildEvrenTurns([...history.slice(-16), { role: 'user', text: question }]);
+  const opts = {
     system: personaSystemInstruction(persona),
     messages: turns,
     temperature: 0.85,
-    maxTokens: 1200,
-  });
+    maxTokens: 850,
+  };
+  return onChunk ? callEvrenLlmStream(opts, onChunk) : callEvrenLlm(opts);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -364,7 +430,7 @@ YALNIZCA şu alanları içeren geçerli JSON döndür:
     messages: [{ role: 'user', content: prompt }],
     jsonMode: true,
     temperature: 0.75,
-    maxTokens: 3200,
+    maxTokens: 2200,
   });
 
   const data = parseJson<NewspaperData>(raw);
@@ -394,9 +460,10 @@ export async function assistantChat(
   history: { role: 'user' | 'model'; text: string }[],
   message: string,
   context: string,
+  onChunk?: (textSoFar: string) => void,
 ): Promise<string> {
   const turns = buildEvrenTurns([...history.slice(-12), { role: 'user', text: message }]);
-  return callEvrenLlm({
+  const opts = {
     system: `Sen "Zaman Kalemi" uygulamasının yaratıcı, bilgili ve yardımsever Türkçe yapay zekâ asistanısın.
 Uygulamada iki modül var: (1) Hikâye Oluşturucu, (2) Tarihi Röportaj ve Gazete Eki.
 Kullanıcının ekranda aktif olarak çalıştığı içerik aşağıdadır. "Bu hikâye", "bu röportaj", "gazete" gibi ifadeler bu içeriğe işaret eder.
@@ -413,8 +480,9 @@ ${truncate(context, 12000)}
 - Görsel üretim özelliğin bulunmuyor; görsel istenirse yalnızca metin, kurgu, hikâye düzenleme ve söyleşi konularında yardımcı olabildiğini nazikçe belirt.`,
     messages: turns,
     temperature: 0.8,
-    maxTokens: 1600,
-  });
+    maxTokens: 1200,
+  };
+  return onChunk ? callEvrenLlmStream(opts, onChunk) : callEvrenLlm(opts);
 }
 
 /* -------------------------------------------------------------------------- */

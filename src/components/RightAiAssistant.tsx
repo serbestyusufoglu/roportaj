@@ -149,20 +149,30 @@ export default function RightAiAssistant() {
       setMessages((prev) => [...prev, userMsg]);
       setLoading(true);
 
+      const replyId = uid();
+      let inserted = false;
       try {
         const textHistory = messages
           .filter((m) => m.id !== 'welcome' && !m.isError)
           .map((m) => ({ role: m.role, text: m.text }));
-        const reply = await assistantChat(textHistory, cleanText, contextInfo);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: uid(),
-            role: 'model',
-            text: reply,
-          },
-        ]);
+        const reply = await assistantChat(textHistory, cleanText, contextInfo, (partial) => {
+          if (!partial) return;
+          if (!inserted) {
+            inserted = true;
+            setMessages((prev) => [...prev, { id: replyId, role: 'model', text: partial }]);
+          } else {
+            setMessages((prev) => prev.map((m) => (m.id === replyId ? { ...m, text: partial } : m)));
+          }
+        });
+        if (!inserted) {
+          setMessages((prev) => [...prev, { id: replyId, role: 'model', text: reply }]);
+        } else {
+          setMessages((prev) => prev.map((m) => (m.id === replyId ? { ...m, text: reply } : m)));
+        }
       } catch (err) {
+        if (inserted) {
+          setMessages((prev) => prev.filter((m) => m.id !== replyId));
+        }
         setMessages((prev) => [
           ...prev,
           {
