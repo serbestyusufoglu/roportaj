@@ -77,6 +77,7 @@ export interface NewspaperData {
   paragraphs: string[];
   pullQuote: string;
   imageCaption: string;
+  reporterName?: string;
 }
 
 export type InterviewView = 'select' | 'studio' | 'newspaper';

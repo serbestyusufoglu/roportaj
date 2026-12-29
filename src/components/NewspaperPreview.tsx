@@ -209,6 +209,7 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
 
   const displayImage = processed ?? newspaperImage;
   const tagline = newspaper.tagline || 'Haftalık Tarih, Kültür ve Düşünce Eki';
+  const reporterName = newspaper.reporterName !== undefined ? newspaper.reporterName : (user?.displayName || '');
 
   const paperStyle: React.CSSProperties =
     template === 'arsiv'
@@ -398,9 +399,16 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
                     </p>
                   </div>
                 </div>
-                <span className="font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-stone-500">
-                  Rodin&apos;in Zaman Kalemi
-                </span>
+                <div className="text-right">
+                  {reporterName.trim() && (
+                    <p className="font-sans text-[10px] font-medium text-amber-300/80">
+                      Söyleşi: {reporterName.trim()}
+                    </p>
+                  )}
+                  <span className="font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-stone-500">
+                    Rodin&apos;in Zaman Kalemi
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -534,7 +542,16 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="label">Muhabir İmzası (Söyleşi)</label>
+              <input
+                className="field"
+                value={reporterName}
+                onChange={(e) => updateField('reporterName', e.target.value)}
+                placeholder="Adınız Soyadınız (boş bırakılabilir)"
+              />
+            </div>
             <div>
               <label className="label">Ana Manşet</label>
               <input
@@ -687,6 +704,29 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
               <p className="mt-3 max-w-[760px] font-serif text-[16.5px] leading-[1.58] text-[#44403c]">
                 {newspaper.subheadline}
               </p>
+            )}
+
+            {reporterName.trim() && (
+              <div className="group mt-3.5 inline-flex items-center gap-2 font-sans text-[12px] tracking-[0.04em] text-[#57534e]">
+                <span className={`inline-block h-[2px] w-5 ${accentBg}`} />
+                <span
+                  onClick={() => setEditing(true)}
+                  title="Muhabir imzasını düzenlemek için tıklayın"
+                  className="cursor-pointer"
+                >
+                  Söyleşi:{' '}
+                  <strong className="font-semibold text-[#18181b]">{reporterName.trim()}</strong>
+                </span>
+                <button
+                  type="button"
+                  data-html2canvas-ignore="true"
+                  onClick={() => setEditing(true)}
+                  className="rounded p-0.5 text-[#78716c] opacity-0 transition hover:bg-[#ebe4d6] hover:text-[#1c1917] group-hover:opacity-100"
+                  title="Muhabir imzasını düzenle"
+                >
+                  <PencilLine className="h-3 w-3" />
+                </button>
+              </div>
             )}
           </div>
 
