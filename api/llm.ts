@@ -8,9 +8,9 @@ interface ModelSpec {
 }
 
 const EVREN_MODELS: readonly ModelSpec[] = [
-  { id: 'deepseek-v4.1-flash', reasoningOff: true, supportsJson: true },
   { id: 'qwen3-vl-30b', reasoningOff: false, supportsJson: true },
   { id: 'qwen3.8-flash-next', reasoningOff: true, supportsJson: true },
+  { id: 'deepseek-v4.1-flash', reasoningOff: true, supportsJson: true },
   { id: 'gemma-4-26b-moe', reasoningOff: false, supportsJson: true, minMaxTokens: 2500 },
 ];
 
@@ -79,7 +79,7 @@ export async function POST(request: Request): Promise<Response> {
 
   for (const spec of EVREN_MODELS) {
     const controller = new AbortController();
-    const timeoutMs = wantsStream ? 15_000 : maxTokens > 2500 ? 45_000 : 32_000;
+    const timeoutMs = wantsStream ? 8_000 : maxTokens > 2500 ? 40_000 : 25_000;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
@@ -163,6 +163,7 @@ export async function POST(request: Request): Promise<Response> {
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
             'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no',
             'X-Evren-Model': spec.id,
           },
         });

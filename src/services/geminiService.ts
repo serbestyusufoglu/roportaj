@@ -385,7 +385,7 @@ export async function interviewReply(
     system: personaSystemInstruction(persona),
     messages: turns,
     temperature: 0.85,
-    maxTokens: 850,
+    maxTokens: 600,
   };
   return onChunk ? callEvrenLlmStream(opts, onChunk) : callEvrenLlm(opts);
 }
@@ -430,7 +430,7 @@ YALNIZCA şu alanları içeren geçerli JSON döndür:
     messages: [{ role: 'user', content: prompt }],
     jsonMode: true,
     temperature: 0.75,
-    maxTokens: 2200,
+    maxTokens: 1800,
   });
 
   const data = parseJson<NewspaperData>(raw);
