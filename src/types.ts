@@ -24,12 +24,26 @@ export interface Story extends StoryResult {
   createdAt: number;
 }
 
+export type PersonaCategory = 'liderler' | 'bilim' | 'felsefe' | 'sanat';
+
+export type InterviewTone = 'gazeteci' | 'ogrenci' | 'samimi';
+
+export type NewspaperTemplate = 'klasik' | 'arsiv' | 'dergi';
+
+export interface StudyCardData {
+  summary: string;
+  timeline: { year: string; event: string }[];
+  keyFacts: string[];
+  questions: { question: string; hint: string }[];
+}
+
 export interface Persona {
   id: string;
   name: string;
   title: string;
   years: string;
   era: string;
+  category?: PersonaCategory;
   initials: string;
   description: string;
   speakingStyle: string;

@@ -1,4 +1,77 @@
-import type { Persona } from '../types';
+import type { Persona, PersonaCategory } from '../types';
+
+export const PERSONA_CATEGORIES: { id: 'all' | PersonaCategory; label: string }[] = [
+  { id: 'all', label: 'Tümü' },
+  { id: 'liderler', label: 'Liderler' },
+  { id: 'bilim', label: 'Bilim & Keşif' },
+  { id: 'felsefe', label: 'Felsefe & Bilgelik' },
+  { id: 'sanat', label: 'Sanat & Edebiyat' },
+];
+
+const SCIENCE_IDS = new Set([
+  'newton', 'einstein', 'galileo', 'curie', 'tesla', 'darwin', 'pasteur', 'ibnisina',
+  'harezmi', 'arsimet', 'edison', 'fleming', 'gutenberg', 'turing', 'hawking',
+  'kopernik', 'bell', 'mendel', 'azizsancar', 'bernerslee', 'kolomb',
+]);
+
+const PHILOSOPHY_IDS = new Set([
+  'nasreddin', 'sokrates', 'platon', 'aristoteles', 'konfucyus', 'mevlana', 'ibnhaldun',
+]);
+
+const ART_IDS = new Set([
+  'davinci', 'shakespeare', 'homeros', 'cervantes', 'dostoyevski', 'tolstoy', 'beethoven',
+]);
+
+function inferCategory(id: string): PersonaCategory {
+  if (SCIENCE_IDS.has(id)) return 'bilim';
+  if (PHILOSOPHY_IDS.has(id)) return 'felsefe';
+  if (ART_IDS.has(id)) return 'sanat';
+  return 'liderler';
+}
+
+export const DEBATE_PRESETS: {
+  id: string;
+  title: string;
+  personaAId: string;
+  personaBId: string;
+  topic: string;
+}[] = [
+  {
+    id: 'einstein-newton',
+    title: 'Einstein × Newton',
+    personaAId: 'einstein',
+    personaBId: 'newton',
+    topic: 'Evren mutlak yasalarla mı işler yoksa görelilik ve sezgi bilimde daha mı belirleyicidir?',
+  },
+  {
+    id: 'mevlana-sokrates',
+    title: 'Mevlânâ × Sokrates',
+    personaAId: 'mevlana',
+    personaBId: 'sokrates',
+    topic: 'İnsan hakikate akılla sorgulayarak mı yoksa sevgi ve gönül gözüyle mi ulaşır?',
+  },
+  {
+    id: 'ataturk-fatih',
+    title: 'Atatürk × Fatih Sultan Mehmet',
+    personaAId: 'ataturk',
+    personaBId: 'fatih',
+    topic: 'Bir milleti çağının ötesine taşıyan en temel güç nedir: bilim ve eğitim mi, strateji ve cesaret mi?',
+  },
+  {
+    id: 'davinci-turing',
+    title: 'Leonardo da Vinci × Alan Turing',
+    personaAId: 'davinci',
+    personaBId: 'turing',
+    topic: 'İnsan yaratıcılığı bir gün makineler tarafından taklit edilebilir mi?',
+  },
+  {
+    id: 'curie-ibnisina',
+    title: 'Marie Curie × İbn-i Sina',
+    personaAId: 'curie',
+    personaBId: 'ibnisina',
+    topic: 'Bilimsel keşiflerde laboratuvar deneyi mi yoksa bütüncül felsefi gözlem mi daha değerlidir?',
+  },
+];
 
 const GRADIENTS = [
   'from-red-700 to-rose-950',
@@ -748,6 +821,7 @@ export const PERSONAS: Persona[] = RAW_PERSONAS.map((seed, idx) => ({
   title: seed.title,
   years: seed.years,
   era: seed.era,
+  category: inferCategory(seed.id),
   initials: makeInitials(seed.name),
   description: seed.description,
   speakingStyle:

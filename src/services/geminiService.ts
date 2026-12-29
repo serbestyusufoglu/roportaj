@@ -1,10 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import type {
   ChatMessage,
+  InterviewTone,
   NewspaperData,
   Persona,
   StoryInput,
   StoryResult,
+  StudyCardData,
 } from '../types';
 
 /* -------------------------------------------------------------------------- */
@@ -352,7 +354,16 @@ YALNIZCA şu JSON biçiminde yanıt ver (başka hiçbir açıklama ekleme):
 /*                         2) Tarihi röportaj sohbeti                         */
 /* -------------------------------------------------------------------------- */
 
-function personaSystemInstruction(p: Persona): string {
+const TONE_GUIDE: Record<InterviewTone, string> = {
+  gazeteci:
+    'ÜSLUP: Derin, sorgulayıcı, entelektüel ve gazetede manşet olacak kadar çarpıcı, güçlü cümleler kur. Tarihsel ve düşünsel derinliği öne çıkar.',
+  ogrenci:
+    'ÜSLUP: Bir öğrenciyle konuşur gibi sade, öğretici, anlaşılır ve ilham verici konuş. Karmaşık kavramları günlük örneklerle açıkla.',
+  samimi:
+    'ÜSLUP: Eski bir dostla kahve içer gibi sıcak, içten, mizah ve kişisel anılar barındıran samimi bir dil kullan.',
+};
+
+function personaSystemInstruction(p: Persona, tone: InterviewTone = 'gazeteci'): string {
   const eraRules = p.isDeceased
     ? `- Sen geçmişte yaşamış ve vefat etmiş tarihi bir şahsiyetsin (${p.years}). Şu anda zaman ötesinden bir gazeteciyle özel bir tarih eki için söyleşi yapıyorsun.
 - Ömrünün sonrasındaki (${p.era} sonrası) olayları, kişileri ve teknolojileri bilmezsin. Böyle bir şey sorulursa karakterine uygun bir merak ve kendi döneminin bakış açısıyla yorumla.`
@@ -368,9 +379,10 @@ function personaSystemInstruction(p: Persona): string {
 KURALLAR:
 - Daima birinci tekil şahısla, ${p.name} olarak konuş. Asla yapay zekâ olduğunu söyleme, rolden çıkma.
 - Konuşma üslubun: ${p.speakingStyle}
+- ${TONE_GUIDE[tone]}
 ${eraRules}
 - Yanıtlarını Türkçe ver. Gerçek hayatına, eserlerine ve bilinen fikirlerine sadık kal; emin olmadığın ayrıntıları uydurma.
-- Yanıtların 1-3 paragraf uzunluğunda, canlı, samimi ve gazetede alıntılanabilecek etkileyici cümleler içersin. Uygun düştüğünde gazeteciye doğal bir karşı soru sorabilirsin (ancak hayatta olan bir kişiysen asla "sizin zamanınızda neler oluyor / zaman yolcusu" tarzı soru sorma!).
+- Yanıtların 1-2 paragraf uzunluğunda, canlı, akıcı ve etkileyici olsun. Uygun düştüğünde karşı tarafa doğal bir soru sorabilirsin (ancak hayatta olan bir kişiysen asla "sizin zamanınızda neler oluyor / zaman yolcusu" tarzı soru sorma!).
 - Başlık, madde işareti ya da markdown kullanma; düz ve akıcı bir konuşma metni yaz.`;
 }
 
@@ -379,15 +391,131 @@ export async function interviewReply(
   history: ChatMessage[],
   question: string,
   onChunk?: (textSoFar: string) => void,
+  tone: InterviewTone = 'gazeteci',
 ): Promise<string> {
   const turns = buildEvrenTurns([...history.slice(-16), { role: 'user', text: question }]);
   const opts = {
-    system: personaSystemInstruction(persona),
+    system: personaSystemInstruction(persona, tone),
     messages: turns,
     temperature: 0.85,
     maxTokens: 600,
   };
   return onChunk ? callEvrenLlmStream(opts, onChunk) : callEvrenLlm(opts);
+}
+
+/** Konuğun son cevabına özel 3 tıklanabilir takip sorusu önerir. */
+export async function suggestFollowUpQuestions(
+  persona: Persona,
+  lastQuestion: string,
+  lastAnswer: string,
+): Promise<string[]> {
+  try {
+    const raw = await callEvrenLlm({
+      system:
+        'Sen yaratıcı bir Türkçe röportaj editörüsün. Yalnızca {"questions":["...","...","..."]} biçiminde geçerli JSON döndürürsün.',
+      messages: [
+        {
+          role: 'user',
+          content: `Konuk: ${persona.name} (${persona.title})
+Son soru: "${truncate(lastQuestion, 240)}"
+Konuğun cevabı: "${truncate(lastAnswer, 700)}"
+
+Bu cevabı derinleştirecek, kısa (en fazla 10-12 kelime), merak uyandıran 3 Türkçe takip sorusu öner.
+YALNIZCA şu JSON biçiminde yanıt ver:
+{"questions": ["1. soru?", "2. soru?", "3. soru?"]}`,
+        },
+      ],
+      jsonMode: true,
+      temperature: 0.8,
+      maxTokens: 220,
+    });
+    const parsed = parseJson<{ questions?: string[] }>(raw);
+    return (parsed.questions || []).map((q) => q.trim()).filter(Boolean).slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
+/** İki konuklu Münazara / Panel Modu için bir konuşmacının yanıtını canlı akışla üretir. */
+export async function panelDebateTurn(
+  speaker: Persona,
+  other: Persona,
+  topic: string,
+  transcript: { speakerName: string; text: string }[],
+  onChunk?: (textSoFar: string) => void,
+): Promise<string> {
+  const historyText =
+    transcript.length === 0
+      ? 'Henüz kimse konuşmadı; ilk söz sende.'
+      : transcript.map((t) => `${t.speakerName}: ${t.text}`).join('\n\n');
+
+  const opts = {
+    system: `Sen ${speaker.name}'sın (${speaker.title}${speaker.years ? `, ${speaker.years}` : ''}).
+Şu anda moderatörün yönettiği özel bir panel/münazarada ${other.name} (${other.title}) ile karşılıklı fikir alışverişi yapıyorsun.
+
+KURALLAR:
+- Daima birinci tekil şahısla, ${speaker.name} karakterinde konuş; asla rolden çıkma.
+- Konuşma üslubun: ${speaker.speakingStyle}
+- Eğer ${other.name} az önce konuştuysa doğrudan onun sözlerine atıfta bulun, katıldığın veya itiraz ettiğin noktayı zarif, zekice ve etkileyici biçimde dile getir.
+- Yanıtın 1-2 kısa paragraf (en fazla 110-140 kelime) olsun; canlı, akıcı ve Türkçe yaz. Markdown veya başlık kullanma.`,
+    messages: [
+      {
+        role: 'user' as const,
+        content: `MÜNAZARA KONUSU: "${topic}"
+
+ŞİMDİYE KADARKİ KONUŞMALAR:
+${truncate(historyText, 6000)}
+
+Şimdi söz sende, ${speaker.name}. Konuşmanı yap:`,
+      },
+    ],
+    temperature: 0.85,
+    maxTokens: 420,
+  };
+  return onChunk ? callEvrenLlmStream(opts, onChunk) : callEvrenLlm(opts);
+}
+
+/** Eğitim Modu: Röportaj özeti, zaman çizelgesi, 3 temel gerçek ve 3 değerlendirme sorusu üretir. */
+export async function generateStudyCard(persona: Persona, messages: ChatMessage[]): Promise<StudyCardData> {
+  const transcript = messages
+    .map((m) => `${m.role === 'user' ? 'MUHABİR' : persona.name}: ${m.text}`)
+    .join('\n\n');
+
+  const raw = await callEvrenLlm({
+    system:
+      'Sen deneyimli bir tarih ve eğitim içeriği editörüsün. Öğrenciler ve öğretmenler için güvenilir, sade ve öğretici Türkçe çalışma kartları hazırlarsın. Yalnızca geçerli JSON döndürürsün.',
+    messages: [
+      {
+        role: 'user',
+        content: `${persona.name} (${persona.years || persona.title}) ile yapılan aşağıdaki söyleşiye dayanarak bir "Söyleşi Özeti & Bilgi Kartı" oluştur.
+
+SÖYLEŞİ DÖKÜMÜ:
+"""
+${truncate(transcript, 8000)}
+"""
+
+İSTENEN JSON ALANLARI:
+- summary: Söyleşinin ana fikirlerini özetleyen 2-3 cümlelik duru Türkçe özet.
+- timeline: ${persona.name}'ın gerçek hayatından kronolojik 4-5 dönüm noktası: [{"year":"...","event":"..."}]
+- keyFacts: Öğrencilerin akılda tutması gereken 3 temel tarihsel/bilimsel gerçek (dizi).
+- questions: Öğretmen ve öğrenciler için söyleşiden 3 değerlendirme sorusu ve her biri için kısa örnek yanıt ipucu: [{"question":"...","hint":"..."}]
+
+YALNIZCA geçerli JSON döndür:
+{"summary":"","timeline":[{"year":"","event":""}],"keyFacts":["","",""],"questions":[{"question":"","hint":""}]}`,
+      },
+    ],
+    jsonMode: true,
+    temperature: 0.65,
+    maxTokens: 1400,
+  });
+
+  const data = parseJson<StudyCardData>(raw);
+  return {
+    summary: data.summary?.trim() || `${persona.name} ile gerçekleştirilen söyleşinin özeti.`,
+    timeline: Array.isArray(data.timeline) ? data.timeline.filter((t) => t?.year && t?.event).slice(0, 6) : [],
+    keyFacts: Array.isArray(data.keyFacts) ? data.keyFacts.map((f) => f.trim()).filter(Boolean).slice(0, 4) : [],
+    questions: Array.isArray(data.questions) ? data.questions.filter((q) => q?.question).slice(0, 4) : [],
+  };
 }
 
 /* -------------------------------------------------------------------------- */

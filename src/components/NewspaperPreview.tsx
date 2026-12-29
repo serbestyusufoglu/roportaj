@@ -5,15 +5,18 @@ import {
   Check,
   Download,
   Image as ImageIcon,
+  LayoutTemplate,
   Loader2,
   Palette,
   PencilLine,
   Printer,
+  Quote,
   RefreshCw,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fetchPersonaWikiImages, type WikiImageItem } from '../services/wikipediaService';
-import type { NewspaperData, Persona } from '../types';
+import type { NewspaperData, NewspaperTemplate, Persona } from '../types';
 import { downloadElementAsPng, printElement, slugify } from '../utils/helpers';
 import { toCleanDataUrl, toVintageDataUrl } from '../utils/image';
 
@@ -81,10 +84,14 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
   const [processed, setProcessed] = useState<string | null>(null);
   const [imgLoading, setImgLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingQuote, setDownloadingQuote] = useState(false);
+  const [template, setTemplate] = useState<NewspaperTemplate>('klasik');
+  const [quoteCardOpen, setQuoteCardOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [wikiImages, setWikiImages] = useState<WikiImageItem[]>([]);
   const areaRef = useRef<HTMLDivElement>(null);
+  const quoteCardRef = useRef<HTMLDivElement>(null);
   const loadedPersonaIdRef = useRef<string | null>(null);
 
   // PNG indirmede CORS sorunu yaşanmaması için harici görselleri data URL'ye hazırla (sepya modunda sepya uygula)
@@ -178,8 +185,57 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
     if (areaRef.current) printElement(areaRef.current, newspaper.newspaperName);
   };
 
+  const handleQuoteCardPng = async () => {
+    if (!user) {
+      notify('Alıntı kartını indirmek için lütfen giriş yapın.', 'info');
+      openAuth('login');
+      return;
+    }
+    if (!quoteCardRef.current) return;
+    setDownloadingQuote(true);
+    try {
+      await downloadElementAsPng(
+        quoteCardRef.current,
+        `${slugify(persona.name)}-alinti-karti`,
+        '#14110f',
+      );
+      notify('Alıntı kartı PNG olarak indirildi!', 'success');
+    } catch {
+      notify('Alıntı kartı indirilirken bir sorun oluştu.', 'error');
+    } finally {
+      setDownloadingQuote(false);
+    }
+  };
+
   const displayImage = processed ?? newspaperImage;
   const tagline = newspaper.tagline || 'Haftalık Tarih, Kültür ve Düşünce Eki';
+
+  const paperStyle: React.CSSProperties =
+    template === 'arsiv'
+      ? {
+          width: 880,
+          padding: '32px 44px 30px',
+          backgroundColor: '#efe2c6',
+          backgroundImage:
+            'radial-gradient(rgba(92, 64, 28, 0.08) 1px, transparent 0), linear-gradient(180deg, rgba(120,86,38,0.06), rgba(120,86,38,0.12))',
+          backgroundSize: '18px 18px, 100% 100%',
+          border: '2px solid #44382a',
+        }
+      : template === 'dergi'
+        ? {
+            width: 880,
+            padding: '0 44px 30px',
+            backgroundColor: '#ffffff',
+            backgroundImage: 'none',
+          }
+        : { width: 880, padding: '32px 44px 30px' };
+
+  const accentBg =
+    template === 'arsiv' ? 'bg-[#292524]' : template === 'dergi' ? 'bg-[#b45309]' : 'bg-[#8b2e1f]';
+  const accentText =
+    template === 'arsiv' ? 'text-[#292524]' : template === 'dergi' ? 'text-[#b45309]' : 'text-[#8b2e1f]';
+  const accentBorder =
+    template === 'arsiv' ? 'border-[#292524]' : template === 'dergi' ? 'border-[#b45309]' : 'border-[#8b2e1f]';
 
   return (
     <div className="animate-fade-in space-y-4">
@@ -196,14 +252,14 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
           className={`btn-ghost ${galleryOpen ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : ''}`}
         >
           <ImageIcon className="h-4 w-4 text-emerald-400" />
-          <span>Arşiv Görselleri ({wikiImages.length})</span>
+          <span>Görseller ({wikiImages.length})</span>
         </button>
         <button
           onClick={() => setEditing((v) => !v)}
           className={`btn-ghost ${editing ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : ''}`}
         >
           <PencilLine className="h-4 w-4 text-amber-400" />
-          {editing ? 'Düzenlemeyi Kapat' : 'Adı & Başlığı Düzenle'}
+          {editing ? 'Düzenlemeyi Kapat' : 'Düzenle'}
         </button>
         <button
           onClick={() => setVintageMode((v) => !v)}
@@ -211,9 +267,41 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
           title="Portre renk tonunu değiştir"
         >
           <Palette className="h-4 w-4 text-amber-400" />
-          {vintageMode ? 'Orijinal Ton' : 'Sepya Ton'}
+          {vintageMode ? 'Orijinal' : 'Sepya'}
         </button>
+
+        {/* 3 Mizanpaj Şablonu Seçici */}
+        <div className="flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-950/70 p-0.5">
+          <LayoutTemplate className="ml-1.5 h-3.5 w-3.5 text-stone-500" />
+          {(
+            [
+              { id: 'klasik', label: 'Klasik Ek' },
+              { id: 'arsiv', label: '1920 Arşiv' },
+              { id: 'dergi', label: 'Dergi' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTemplate(t.id)}
+              className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                template === t.id ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         <div className="flex-1" />
+        <button
+          type="button"
+          onClick={() => setQuoteCardOpen((v) => !v)}
+          className={`btn-ghost ${quoteCardOpen ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : 'text-amber-200'}`}
+          title="Sosyal medya için kare alıntı kartı"
+        >
+          <Quote className="h-4 w-4 text-amber-400" /> Alıntı Kartı
+        </button>
         <button
           onClick={() => void saveCurrentNewspaperToArchive()}
           className="btn-ghost text-amber-200 hover:border-amber-500/50"
@@ -227,6 +315,97 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
           {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} PNG İndir
         </button>
       </div>
+
+      {/* Sosyal Medya Alıntı Kartı Önizleme & İndirme */}
+      {quoteCardOpen && (
+        <div className="panel animate-fade-in space-y-4 border-amber-500/30 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-200">
+                <Quote className="h-4 w-4 text-amber-400" /> Sosyal Medya Alıntı Kartı (Instagram / WhatsApp)
+              </h3>
+              <p className="text-xs text-stone-400">
+                Kare (1:1) yüksek çözünürlüklü PNG kartı tek tıkla indirip paylaşabilirsiniz.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleQuoteCardPng()}
+                disabled={downloadingQuote}
+                className="btn-primary px-3.5 py-1.5 text-xs"
+              >
+                {downloadingQuote ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                Alıntı Kartını PNG İndir
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuoteCardOpen(false)}
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-center overflow-x-auto py-2">
+            <div
+              ref={quoteCardRef}
+              lang="tr"
+              className="relative flex shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-amber-400/30 p-10 text-stone-100 shadow-2xl"
+              style={{
+                width: 540,
+                height: 540,
+                background: 'radial-gradient(circle at top right, #2e2216 0%, #14110f 55%, #0c0a09 100%)',
+              }}
+            >
+              <div className="flex items-center justify-between border-b border-amber-400/20 pb-4">
+                <span className="font-sans text-[11px] font-bold uppercase tracking-[0.24em] text-amber-400">
+                  {newspaper.newspaperName}
+                </span>
+                <span className="font-sans text-[10px] font-medium uppercase tracking-[0.18em] text-stone-400">
+                  Özel Söyleşi
+                </span>
+              </div>
+
+              <div className="my-auto py-6">
+                <div className="font-display text-5xl leading-none text-amber-400/60">“</div>
+                <p className="mt-2 font-display text-[25px] font-semibold italic leading-snug text-stone-50">
+                  {newspaper.pullQuote || newspaper.headline}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-amber-400/20 pt-5">
+                <div className="flex items-center gap-3.5">
+                  {displayImage ? (
+                    <img
+                      src={displayImage}
+                      alt={persona.name}
+                      crossOrigin="anonymous"
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-14 rounded-full object-cover object-[center_18%] ring-2 ring-amber-400/50"
+                    />
+                  ) : (
+                    <div className="grid h-14 w-14 place-items-center rounded-full bg-amber-500/20 font-display text-lg font-bold text-amber-200 ring-2 ring-amber-400/40">
+                      {persona.initials}
+                    </div>
+                  )}
+                  <div>
+                    <p className="font-display text-base font-bold text-amber-100">{persona.name}</p>
+                    <p className="font-sans text-xs text-stone-400">
+                      {persona.title}
+                      {persona.years ? ` · ${persona.years}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-stone-500">
+                  Zaman Kalemi
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Arşiv Görselleri Seçici */}
       {galleryOpen && (
@@ -382,81 +561,111 @@ export default function NewspaperPreview({ onBack, onRegenerate, regenerating }:
           id="newspaper-print-area"
           ref={areaRef}
           lang="tr"
-          className="newspaper-paper mx-auto shadow-2xl shadow-black/50"
-          style={{ width: 880, padding: '32px 44px 30px' }}
+          className="newspaper-paper mx-auto overflow-hidden shadow-2xl shadow-black/50"
+          style={paperStyle}
         >
           {/* Üst editoryal vurgu çizgisi */}
-          <div className="h-[4px] w-full bg-[#8b2e1f]" />
-
-          {/* Üst yayın bilgi şeridi */}
-          <div className="flex items-center justify-between border-b border-[#d8d0c3] py-2 font-sans text-[11px] font-medium tracking-[0.08em] text-[#57534e]">
-            <div className="flex items-center gap-2">
-              <span className="inline-block h-2 w-2 bg-[#8b2e1f]" />
-              <span className="font-semibold uppercase text-[#292524]">{newspaper.price}</span>
-              <span>·</span>
-              <span>{newspaper.issueNumber}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-[#292524]">{newspaper.city}</span>
-              {newspaper.dateLine && (
-                <>
-                  <span>·</span>
-                  <span>{newspaper.dateLine}</span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Gazete / Ek Serlevhası (Masthead) + Sağ Kapak Konuğu Kulakçığı */}
-          <header className="grid grid-cols-12 items-center gap-6 py-5">
-            <div className="col-span-8">
-              <div className="group inline-flex items-start gap-2">
-                <h1
-                  onClick={() => setEditing(true)}
-                  title="Gazete adını düzenlemek için tıklayın"
-                  className="cursor-pointer font-display font-bold tracking-tight text-[#18181b]"
-                  style={{
-                    fontSize: newspaper.newspaperName.length > 24 ? 36 : 44,
-                    lineHeight: 1.15,
-                  }}
-                >
-                  {newspaper.newspaperName}
-                </h1>
-                <button
-                  type="button"
-                  data-html2canvas-ignore="true"
-                  onClick={() => setEditing((v) => !v)}
-                  className="mt-2 rounded-md p-1 text-[#78716c] opacity-0 transition hover:bg-[#ebe4d6] hover:text-[#1c1917] group-hover:opacity-100"
-                  title="Gazete adını düzenle"
-                >
-                  <PencilLine className="h-4 w-4" />
-                </button>
+          {template === 'dergi' ? (
+            <div className="-mx-11 bg-[#141210] px-11 pb-6 pt-7 text-[#faf7f0]">
+              <div className="flex items-center justify-between border-b border-stone-700/80 pb-2.5 font-sans text-[11px] font-medium tracking-[0.12em] text-stone-400">
+                <span className="font-semibold uppercase text-amber-400">{newspaper.price} · {newspaper.issueNumber}</span>
+                <span>{newspaper.city}{newspaper.dateLine ? ` · ${newspaper.dateLine}` : ''}</span>
               </div>
-              <p className="mt-1 font-serif text-[13px] italic text-[#57534e]">{tagline}</p>
+              <div className="mt-5 flex items-end justify-between gap-6">
+                <div>
+                  <h1
+                    onClick={() => setEditing(true)}
+                    className="cursor-pointer font-display font-bold tracking-tight text-white"
+                    style={{ fontSize: newspaper.newspaperName.length > 24 ? 34 : 42, lineHeight: 1.12 }}
+                  >
+                    {newspaper.newspaperName}
+                  </h1>
+                  <p className="mt-1 font-serif text-[13px] italic text-stone-300">{tagline}</p>
+                </div>
+                <div className="border-l-2 border-amber-500 pl-4 text-right">
+                  <p className="font-sans text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400">Kapak Konuğu</p>
+                  <p className="mt-0.5 font-display text-[17px] font-bold text-white">{persona.name}</p>
+                  <p className="font-sans text-[11px] text-stone-400">{persona.title}</p>
+                </div>
+              </div>
             </div>
+          ) : (
+            <>
+              <div className={`h-[4px] w-full ${accentBg}`} />
 
-            <div className="col-span-4 border-l-2 border-[#8b2e1f] pl-4">
-              <p className="font-sans text-[10px] font-bold uppercase tracking-[0.2em] text-[#8b2e1f]">
-                Kapak Konuğu
-              </p>
-              <p className="mt-0.5 font-display text-[17px] font-bold leading-snug text-[#18181b]">
-                {persona.name}
-              </p>
-              <p className="mt-0.5 font-sans text-[11.5px] leading-snug text-[#57534e]">
-                {persona.title}
-                {persona.years ? ` (${persona.years})` : ''}
-              </p>
-            </div>
-          </header>
+              {/* Üst yayın bilgi şeridi */}
+              <div className="flex items-center justify-between border-b border-[#d8d0c3] py-2 font-sans text-[11px] font-medium tracking-[0.08em] text-[#57534e]">
+                <div className="flex items-center gap-2">
+                  <span className={`inline-block h-2 w-2 ${accentBg}`} />
+                  <span className="font-semibold uppercase text-[#292524]">{newspaper.price}</span>
+                  <span>·</span>
+                  <span>{newspaper.issueNumber}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-[#292524]">{newspaper.city}</span>
+                  {newspaper.dateLine && (
+                    <>
+                      <span>·</span>
+                      <span>{newspaper.dateLine}</span>
+                    </>
+                  )}
+                </div>
+              </div>
 
-          {/* Editoryal çift ayırıcı çizgi */}
-          <div className="border-t-2 border-[#1c1917]" />
-          <div className="mt-[2px] border-t border-[#d8d0c3]" />
+              {/* Gazete / Ek Serlevhası (Masthead) + Sağ Kapak Konuğu Kulakçığı */}
+              <header className="grid grid-cols-12 items-center gap-6 py-5">
+                <div className="col-span-8">
+                  <div className="group inline-flex items-start gap-2">
+                    <h1
+                      onClick={() => setEditing(true)}
+                      title="Gazete adını düzenlemek için tıklayın"
+                      className={`cursor-pointer font-display font-bold tracking-tight text-[#18181b] ${
+                        template === 'arsiv' ? 'uppercase tracking-[0.04em]' : ''
+                      }`}
+                      style={{
+                        fontSize: newspaper.newspaperName.length > 24 ? 36 : 44,
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      {newspaper.newspaperName}
+                    </h1>
+                    <button
+                      type="button"
+                      data-html2canvas-ignore="true"
+                      onClick={() => setEditing((v) => !v)}
+                      className="mt-2 rounded-md p-1 text-[#78716c] opacity-0 transition hover:bg-[#ebe4d6] hover:text-[#1c1917] group-hover:opacity-100"
+                      title="Gazete adını düzenle"
+                    >
+                      <PencilLine className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="mt-1 font-serif text-[13px] italic text-[#57534e]">{tagline}</p>
+                </div>
+
+                <div className={`col-span-4 border-l-2 ${accentBorder} pl-4`}>
+                  <p className={`font-sans text-[10px] font-bold uppercase tracking-[0.2em] ${accentText}`}>
+                    Kapak Konuğu
+                  </p>
+                  <p className="mt-0.5 font-display text-[17px] font-bold leading-snug text-[#18181b]">
+                    {persona.name}
+                  </p>
+                  <p className="mt-0.5 font-sans text-[11.5px] leading-snug text-[#57534e]">
+                    {persona.title}
+                    {persona.years ? ` (${persona.years})` : ''}
+                  </p>
+                </div>
+              </header>
+
+              {/* Editoryal çift ayırıcı çizgi */}
+              <div className="border-t-2 border-[#1c1917]" />
+              <div className="mt-[2px] border-t border-[#d8d0c3]" />
+            </>
+          )}
 
           {/* Manşet & Spot Alanı */}
           <div className="pt-6">
             <div className="flex items-center gap-2.5">
-              <span className="bg-[#8b2e1f] px-2.5 py-0.5 font-sans text-[10.5px] font-bold uppercase tracking-[0.18em] text-[#faf7f0]">
+              <span className={`${accentBg} px-2.5 py-0.5 font-sans text-[10.5px] font-bold uppercase tracking-[0.18em] text-[#faf7f0]`}>
                 {newspaper.kicker}
               </span>
               <span className="font-sans text-[11.5px] font-medium text-[#78716c]">
